@@ -5,7 +5,7 @@ import {
 import {
   deleteProjects,
   inboxProjectId as getInboxProjectId,
-  projectByIdOrDefault,
+  projectById,
   projectTasksCount,
   updateProject,
 } from "@will-be-done/slices/space";
@@ -31,24 +31,43 @@ import { MobileTaskHeader } from "@/components/TaskHeader/MobileTaskHeader";
 import { DesktopTaskHeader } from "@/components/TaskHeader/DesktopTaskHeader";
 import { TaskOptionsMenu } from "@/components/TaskHeader/TaskOptionsMenu";
 import { TaskSortControl } from "@/components/TaskSorting/TaskSortControl";
+import { PageHeader } from "@/components/Layout/PageHeader";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Route as SpaceRoute } from "@/routes/spaces.$spaceId.tsx";
+import { Trash2 } from "lucide-react";
+import { format } from "date-fns";
 
-const DeleteIcon = () => (
-  <svg
-    width="13"
-    height="13"
-    viewBox="0 0 12 13"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <path
-      d="M9.41667 2.91667V10.5C9.41667 10.7873 9.30253 11.0629 9.09937 11.266C8.8962 11.4692 8.62065 11.5833 8.33333 11.5833H2.91667C2.62935 11.5833 2.3538 11.4692 2.15063 11.266C1.94747 11.0629 1.83333 10.7873 1.83333 10.5V2.91667M0.75 2.91667H10.5M3.45833 2.91667V1.83333C3.45833 1.54602 3.57247 1.27047 3.77563 1.0673C3.9788 0.864137 4.25435 0.75 4.54167 0.75H6.70833C6.99565 0.75 7.2712 0.864137 7.47437 1.0673C7.67753 1.27047 7.79167 1.54602 7.79167 1.83333V2.91667"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+/** Shown for a link to a project that was deleted or never existed. */
+const ProjectNotFound = () => {
+  const { spaceId } = SpaceRoute.useParams();
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeader title="Project not found" />
+      <div className="mx-auto w-full max-w-md px-6 pt-16 text-[14px] leading-6">
+        <p className="text-content">This project does not exist anymore.</p>
+        <p className="text-content-tinted-2">
+          It was deleted, or the link is wrong.
+        </p>
+        <div className="mt-5 flex gap-2">
+          <Link
+            to="/spaces/$spaceId/projects/$projectId"
+            params={{ spaceId, projectId: "inbox" }}
+            className="flex h-11 items-center rounded-md bg-accent px-3 text-[13px] font-medium text-white hover:bg-accent-hover sm:h-8"
+          >
+            Open Inbox
+          </Link>
+          <Link
+            to="/spaces/$spaceId/dates/$date"
+            params={{ spaceId, date: format(new Date(), "yyyy-MM-dd") }}
+            className="flex h-11 items-center rounded-md px-3 text-[13px] text-content-tinted hover:bg-surface-elevated hover:text-content sm:h-8"
+          >
+            Go to Today
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const ProjectDetailContent = ({
   projectId,
@@ -62,24 +81,31 @@ const ProjectDetailContent = ({
     () => `project-view-scroll-${projectId}`,
     [projectId],
   );
-  const { data: project } = useAsyncSelector({
-    selector: projectByIdOrDefault,
+  const { data: project, status } = useAsyncSelector({
+    selector: projectById,
     args: { id: projectId },
+    enabled: projectId !== "",
   });
+  const navigate = useNavigate();
+  const { spaceId } = SpaceRoute.useParams();
 
   const { data: taskCount = 0 } = useAsyncSelector({
     selector: projectTasksCount,
     args: { projectId },
   });
 
-  const handleDeleteClick = () => {
+  const handleDeleteClick = async () => {
     if (!project) return;
     const shouldDelete = confirm(
-      "Are you sure you want to delete this project?",
+      `Delete "${project.title}" and all its tasks? You cannot undo this.`,
     );
-    if (shouldDelete) {
-      void dispatch(deleteProjects({ ids: [project.id] }));
-    }
+    if (!shouldDelete) return;
+    await dispatch(deleteProjects({ ids: [project.id] }));
+    void navigate({
+      to: "/spaces/$spaceId/projects/$projectId",
+      params: { spaceId, projectId: "inbox" },
+      replace: true,
+    });
   };
 
   const handleTitleClick = async () => {
@@ -97,7 +123,9 @@ const ProjectDetailContent = ({
   const isSmallScreen = useIsMobile();
   const stashOffset = useStashDesktopOffset();
 
-  if (!project) return null;
+  if (!project) {
+    return status === "success" ? <ProjectNotFound /> : null;
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -143,7 +171,7 @@ const ProjectDetailContent = ({
               <button
                 type="button"
                 className="min-h-10 cursor-pointer rounded px-2 text-left text-sm text-notice hover:bg-panel-hover"
-                onClick={handleDeleteClick}
+                onClick={() => void handleDeleteClick()}
               >
                 Delete project
               </button>
@@ -157,7 +185,8 @@ const ProjectDetailContent = ({
             <button
               type="button"
               onClick={() => void handleTitleClick()}
-              className="block max-w-full truncate text-left cursor-pointer hover:text-primary transition-colors"
+              title="Rename project"
+              className="block max-w-full cursor-pointer truncate rounded px-1 text-left hover:bg-surface-elevated"
             >
               {project.title}
             </button>
@@ -168,7 +197,8 @@ const ProjectDetailContent = ({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="text-2xl flex-shrink-0 cursor-pointer hover:opacity-80 transition-opacity leading-none"
+                  aria-label="Change project icon"
+                  className="flex size-7 flex-shrink-0 cursor-pointer items-center justify-center rounded-md text-[16px] leading-none hover:bg-surface-elevated"
                 >
                   {project.icon || "🟡"}
                 </button>
@@ -192,15 +222,16 @@ const ProjectDetailContent = ({
             </Popover>
           }
           actions={
-            <div className="flex self-center flex-shrink-0 items-center gap-3">
+            <div className="flex flex-shrink-0 items-center gap-1">
               <TaskSortControl viewKey={`project:${projectId}`} />
               <button
-                onClick={handleDeleteClick}
+                onClick={() => void handleDeleteClick()}
                 type="button"
                 aria-label="Delete project"
-                className="cursor-pointer text-content-tinted hover:text-notice transition-colors flex justify-center items-center"
+                title="Delete project"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
               >
-                <DeleteIcon />
+                <Trash2 className="size-4" />
               </button>
             </div>
           }
