@@ -2,7 +2,14 @@ import { SortedTaskList } from "@/components/TaskSorting/SortedTaskList";
 import { TaskSortControl } from "@/components/TaskSorting/TaskSortControl";
 import { useTaskSorting } from "@/components/TaskSorting/useTaskSorting";
 import { useEffect, useCallback, useMemo, useRef, useState } from "react";
-import { addDays, format, startOfDay, subDays } from "date-fns";
+import {
+  addDays,
+  differenceInCalendarDays,
+  format,
+  startOfDay,
+  subDays,
+} from "date-fns";
+import { Plus } from "lucide-react";
 import { useAsyncDispatch } from "@will-be-done/hyperdb/react";
 import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import {
@@ -15,7 +22,6 @@ import {
   inboxProjectId,
 } from "@will-be-done/slices/space";
 
-import { cn } from "@/lib/utils.ts";
 import {
   buildFocusKey,
   focusTaskTitleTextareaByKey,
@@ -23,15 +29,10 @@ import {
   useFocusStore,
 } from "@/store/focusSlice.ts";
 import { PreloadedTaskComp } from "@/components/Task/Task.tsx";
-import { useCurrentDMY } from "@/components/DaysBoard/hooks.tsx";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useCurrentDate } from "@/components/DaysBoard/hooks.tsx";
 import { Route } from "@/routes/spaces.$spaceId.tsx";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover.tsx";
-import { Calendar } from "@/components/ui/calendar.tsx";
+import { PageHeader } from "@/components/Layout/PageHeader";
+import { DateStepper } from "@/components/Layout/DateStepper";
 import { DndModelData, isModelDNDData } from "@/lib/dnd/models";
 import invariant from "tiny-invariant";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
@@ -40,59 +41,13 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { Stash } from "@/components/Stash/Stash.tsx";
 import { useStashDesktopOffset } from "@/components/Stash/useStashDesktopOffset.ts";
 
-const ChevronLeft = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    width="5"
-    height="8"
-    viewBox="0 0 5 8"
-  >
-    <path
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.5"
-      d="M4 7 1 4l3-3"
-    />
-  </svg>
-);
-
-const ChevronRight = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    width="5"
-    height="8"
-    viewBox="0 0 5 8"
-  >
-    <path
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.5"
-      d="M1 1l3 3-3 3"
-    />
-  </svg>
-);
-
 const SingleDayColumn = ({
   dailyList,
   onTaskAdd,
-  previousDate,
-  nextDate,
 }: {
   dailyList: DailyList;
   onTaskAdd: (dailyList: DailyList) => void;
-  previousDate: Date;
-  nextDate: Date;
 }) => {
-  const spaceId = Route.useParams().spaceId;
-  const navigate = useNavigate();
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const currentDate = useCurrentDMY();
-  const isToday = currentDate === dailyList.date;
-
   const { sortMode } = useTaskSorting("daily");
 
   const { data: itemsForDisplay = [] } = useAsyncSelector({
@@ -145,102 +100,18 @@ const SingleDayColumn = ({
       data-focus-column
       data-column-model-id={dailyList.id}
       data-column-model-type={dailyList.type}
-      className="flex flex-col w-full mt-6"
+      className="flex flex-col w-full"
     >
-      {/* Date header with navigation arrows */}
-      <div className="flex items-center justify-between mb-5">
-        <Link
-          to="/spaces/$spaceId/dates/$date"
-          params={{
-            date: format(previousDate, "yyyy-MM-dd"),
-            spaceId,
-          }}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-content-tinted hover:text-primary hover:bg-surface-elevated transition-colors"
-          aria-label="Previous day"
-        >
-          <ChevronLeft />
-        </Link>
-
-        <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-          <PopoverTrigger asChild>
-            <div className="flex items-baseline gap-2.5 cursor-pointer transition-opacity select-none">
-              <span className="text-xs text-subheader">
-                {format(dailyList.date, "dd MMM")}
-              </span>
-              <span
-                className={cn("uppercase text-content text-3xl font-bold", {
-                  "text-accent": isToday,
-                })}
-              >
-                {format(dailyList.date, "EEEE")}
-              </span>
-            </div>
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="center">
-            <Calendar
-              mode="single"
-              selected={new Date(dailyList.date)}
-              onSelect={(date) => {
-                if (date) {
-                  void navigate({
-                    to: "/spaces/$spaceId/dates/$date",
-                    params: {
-                      spaceId,
-                      date: format(date, "yyyy-MM-dd"),
-                    },
-                  });
-                  setCalendarOpen(false);
-                }
-              }}
-            />
-          </PopoverContent>
-        </Popover>
-
-        <Link
-          to="/spaces/$spaceId/dates/$date"
-          params={{
-            date: format(nextDate, "yyyy-MM-dd"),
-            spaceId,
-          }}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-content-tinted hover:text-primary hover:bg-surface-elevated transition-colors"
-          aria-label="Next day"
-        >
-          <ChevronRight />
-        </Link>
-      </div>
-
-      <div className="flex justify-end mb-3">
-        <TaskSortControl viewKey="daily" />
-      </div>
-      {/* Add task row at the top of the list */}
       <button
         type="button"
         onClick={() => onTaskAdd(dailyList)}
-        className="w-full flex items-center justify-center gap-2 text-sm text-content-tinted/60 hover:text-content-tinted py-1.5 mb-3 transition-colors group cursor-pointer"
+        className="mb-2 flex min-h-11 sm:min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[14px] text-content-tinted-2 transition-colors duration-75 hover:bg-surface-elevated hover:text-content-tinted"
       >
-        <span className="w-4 h-4 rounded-full border border-current flex items-center justify-center flex-shrink-0 opacity-60 group-hover:opacity-100 transition-opacity">
-          <svg
-            width="8"
-            height="8"
-            viewBox="0 0 8 8"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M4 1v6M1 4h6"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </span>
+        <Plus className="size-4 shrink-0" aria-hidden />
         <span>Add task</span>
       </button>
 
-      <div
-        ref={scrollableRef}
-        className={cn("flex flex-col gap-4 w-full overflow-y-auto p-1", {})}
-      >
+      <div ref={scrollableRef} className="flex flex-col gap-2 w-full p-1">
         <SortedTaskList items={itemsForDisplay} mode={sortMode} calendar>
           {(displayData) => (
             <PreloadedTaskComp
@@ -253,7 +124,6 @@ const SingleDayColumn = ({
               hasCheclistItems={displayData.hasChecklist}
               alwaysShowProject
               displayLastScheduleTime
-              centerScheduleDate
             />
           )}
         </SortedTaskList>
@@ -270,7 +140,6 @@ const SingleDayColumn = ({
               hasCheclistItems={displayData.hasChecklist}
               alwaysShowProject
               displayLastScheduleTime
-              centerScheduleDate
             />
           )}
         </SortedTaskList>
@@ -329,28 +198,81 @@ export const DateView = ({ selectedDate }: { selectedDate: Date }) => {
   return (
     <div
       data-task-sort-view="daily"
-      className="relative h-full min-w-0 overflow-hidden"
+      className="relative flex h-full min-w-0 flex-col overflow-hidden"
     >
-      <Stash />
-      <div
-        data-scroll-restoration-id={scrollRestorationId}
-        className="h-full min-w-0 overflow-y-auto"
-        style={{
-          paddingLeft: stashOffset ? `${stashOffset}px` : undefined,
-          transition: "padding-left 200ms ease-out",
-        }}
-      >
-        <div className="max-w-lg mx-auto px-4 py-4">
-          {dailyLists[0] && (
-            <SingleDayColumn
-              dailyList={dailyLists[0]}
-              onTaskAdd={handleAddTask}
-              previousDate={previousDate}
-              nextDate={nextDate}
-            />
-          )}
+      <DayHeader
+        selectedDate={startingDate}
+        previousDate={previousDate}
+        nextDate={nextDate}
+      />
+      <div className="relative min-h-0 flex-1">
+        <Stash />
+        <div
+          data-scroll-restoration-id={scrollRestorationId}
+          className="h-full min-w-0 overflow-y-auto"
+          style={{
+            paddingLeft: stashOffset ? `${stashOffset}px` : undefined,
+            transition: "padding-left 200ms ease-out",
+          }}
+        >
+          <div className="mx-auto max-w-2xl px-3 pt-4 pb-24 sm:px-6 sm:pt-8">
+            {dailyLists[0] && (
+              <SingleDayColumn
+                dailyList={dailyLists[0]}
+                onTaskAdd={handleAddTask}
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>
+  );
+};
+
+/** "Today", "Tomorrow" or the weekday, with the full date as meta. */
+const DayHeader = ({
+  selectedDate,
+  previousDate,
+  nextDate,
+}: {
+  selectedDate: Date;
+  previousDate: Date;
+  nextDate: Date;
+}) => {
+  const spaceId = Route.useParams().spaceId;
+  const today = useCurrentDate();
+  const dayOffset = differenceInCalendarDays(selectedDate, today);
+  const title =
+    dayOffset === 0
+      ? "Today"
+      : dayOffset === 1
+        ? "Tomorrow"
+        : dayOffset === -1
+          ? "Yesterday"
+          : format(selectedDate, "EEEE");
+
+  return (
+    <PageHeader
+      title={title}
+      meta={format(
+        selectedDate,
+        selectedDate.getFullYear() === today.getFullYear()
+          ? "EEEE, MMMM d"
+          : "EEEE, MMMM d, yyyy",
+      )}
+      actions={
+        <>
+          <TaskSortControl viewKey="daily" />
+          <DateStepper
+            view="day"
+            spaceId={spaceId}
+            selectedDate={selectedDate}
+            previousDate={previousDate}
+            nextDate={nextDate}
+            today={today}
+          />
+        </>
+      }
+    />
   );
 };

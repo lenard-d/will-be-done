@@ -23,6 +23,7 @@ import {
   updateProjectSection,
 } from "@will-be-done/slices/space";
 import {
+  ColumnTitle,
   TasksColumn,
   TasksColumnAction,
   TasksColumnGrid,
@@ -113,11 +114,9 @@ const ProjectTasksColumn = ({
       isHidden={isHidden}
       onHideClick={handleHideClick}
       header={
-        <>
-          <div className="uppercase text-content text-xl font-bold ">
-            {section.title}
-          </div>
-        </>
+        <ColumnTitle count={itemsForDisplay.length}>
+          {section.title}
+        </ColumnTitle>
       }
       columnModelId={section.id}
       columnModelType={section.type}
@@ -180,7 +179,7 @@ const ProjectTasksColumn = ({
               void dispatch(moveLeft({ projectSectionId: section.id }));
             }}
           >
-            <MoveLeftIcon className="rotate-180" />
+            <MoveLeftIcon />
           </TasksColumnAction>
           <TasksColumnAction
             label="Move column to the right"
@@ -188,7 +187,7 @@ const ProjectTasksColumn = ({
               void dispatch(moveRight({ projectSectionId: section.id }));
             }}
           >
-            <MoveRightIcon className="rotate-180" />
+            <MoveRightIcon />
           </TasksColumnAction>
           <TasksColumnAction
             label="Delete column"
@@ -201,7 +200,7 @@ const ProjectTasksColumn = ({
               void dispatch(deleteProjectSections({ ids: [section.id] }));
             }}
           >
-            <TrashIcon className="rotate-180" />
+            <TrashIcon />
           </TasksColumnAction>
           <TasksColumnAction
             className="mb-6"
@@ -225,12 +224,12 @@ const ProjectTasksColumn = ({
               })();
             }}
           >
-            <PencilIcon className="rotate-180" />
+            <PencilIcon />
           </TasksColumnAction>
         </>
       }
     >
-      <div className="flex flex-col gap-4 w-full py-4">
+      <div className="flex flex-col gap-2 w-full py-3">
         <SortedTaskList items={itemsForDisplay} mode={sortMode}>
           {(displayData) => {
             return (

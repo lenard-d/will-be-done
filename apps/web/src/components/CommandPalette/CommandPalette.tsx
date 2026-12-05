@@ -5,8 +5,9 @@ import {
   CalendarDays,
   Check,
   Clock3,
-  FolderKanban,
   FolderInput,
+  Inbox,
+  ListTodo,
   Keyboard,
   PanelLeft,
   Pencil,
@@ -15,6 +16,7 @@ import {
   Settings,
   SlidersHorizontal,
   SquareKanban,
+  Sun,
   Trash2,
   WalletCards,
 } from "lucide-react";
@@ -91,14 +93,16 @@ export const TOGGLE_SIDEBAR_EVENT = "wbd:toggle-sidebar";
 type PaletteCommandId =
   | "create-project"
   | "switch-space"
-  | "tasks-tab"
-  | "timeline-tab"
-  | "habits-tab"
+  | "go-today"
+  | "go-timeline"
+  | "go-inbox"
+  | "go-all-tasks"
+  | "go-habits"
+  | "go-stats"
   | "space-settings"
   | "toggle-sidebar"
   | "toggle-stash"
   | "toggle-details"
-  | "stats-view"
   | "keyboard-shortcuts"
   | "cycle-task-sort"
   | "undo-task"
@@ -114,6 +118,48 @@ type PaletteCommand = {
 };
 
 const PALETTE_COMMANDS: readonly PaletteCommand[] = [
+  {
+    id: "go-today",
+    group: "navigation",
+    label: "Today",
+    keywords: "go today day agenda now",
+    icon: Sun,
+  },
+  {
+    id: "go-timeline",
+    group: "navigation",
+    label: "Timeline",
+    keywords: "go timeline week schedule plan",
+    icon: CalendarDays,
+  },
+  {
+    id: "go-inbox",
+    group: "navigation",
+    label: "Inbox",
+    keywords: "go inbox capture",
+    icon: Inbox,
+  },
+  {
+    id: "go-all-tasks",
+    group: "navigation",
+    label: "All tasks",
+    keywords: "go tasks projects all columns",
+    icon: ListTodo,
+  },
+  {
+    id: "go-habits",
+    group: "navigation",
+    label: "Habits",
+    keywords: "go habits routines",
+    icon: Repeat2,
+  },
+  {
+    id: "go-stats",
+    group: "navigation",
+    label: "Stats",
+    keywords: "go stats statistics metrics",
+    icon: BarChart3,
+  },
   {
     id: "keyboard-shortcuts",
     group: "settings",
@@ -160,27 +206,6 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
     icon: SquareKanban,
   },
   {
-    id: "tasks-tab",
-    group: "tabs",
-    label: "Tasks",
-    keywords: "tasks projects all plan",
-    icon: FolderKanban,
-  },
-  {
-    id: "timeline-tab",
-    group: "tabs",
-    label: "Timeline",
-    keywords: "timeline week schedule",
-    icon: CalendarDays,
-  },
-  {
-    id: "habits-tab",
-    group: "tabs",
-    label: "Habits",
-    keywords: "habits routines",
-    icon: Repeat2,
-  },
-  {
     id: "space-settings",
     group: "settings",
     label: "Space settings",
@@ -206,17 +231,10 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
   {
     id: "toggle-details",
     group: "views",
-    label: "Toggle card details",
+    label: "Toggle details panel",
     keywords: "details inspector card",
     icon: SlidersHorizontal,
     shortcut: getShortcutLabel("card-details-toggle"),
-  },
-  {
-    id: "stats-view",
-    group: "views",
-    label: "Open statistics",
-    keywords: "stats habits metrics",
-    icon: BarChart3,
   },
 ];
 
@@ -533,14 +551,29 @@ export function CommandPalette() {
         case "switch-space":
           void navigate({ to: "/spaces" });
           break;
-        case "tasks-tab":
-          navigateToTasks();
+        case "go-today":
+          void navigate({
+            to: "/spaces/$spaceId/dates/$date",
+            params: { spaceId, date: format(new Date(), "yyyy-MM-dd") },
+          });
           break;
-        case "timeline-tab":
+        case "go-timeline":
           navigateToTimeline();
           break;
-        case "habits-tab":
+        case "go-inbox":
+          void navigate({
+            to: "/spaces/$spaceId/projects/$projectId",
+            params: { spaceId, projectId: "inbox" },
+          });
+          break;
+        case "go-all-tasks":
+          navigateToTasks();
+          break;
+        case "go-habits":
           navigateToHabits();
+          break;
+        case "go-stats":
+          void navigate({ to: "/spaces/$spaceId/stats", params: { spaceId } });
           break;
         case "space-settings":
           openSettings(getSpaceName(spaceId));
@@ -553,9 +586,6 @@ export function CommandPalette() {
           break;
         case "toggle-details":
           toggleDetails();
-          break;
-        case "stats-view":
-          void navigate({ to: "/spaces/$spaceId/stats", params: { spaceId } });
           break;
         default: {
           const exhaustiveCommandId: never = commandId;
@@ -601,7 +631,7 @@ export function CommandPalette() {
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="Search tasks, actions, projects..."
+        placeholder="Search tasks or type a command"
       />
       <CommandList>
         <CommandEmpty>No matching tasks or commands.</CommandEmpty>
@@ -715,7 +745,7 @@ export function CommandPalette() {
               </CommandItem>
             ))}
             <CommandItem
-              className="text-red-400 data-[selected=true]:text-white"
+              className="text-red-400 data-[selected=true]:text-red-300"
               disabled={isEditing}
               value="Delete task remove permanently"
               onSelect={deleteFocusedTask}
@@ -788,7 +818,7 @@ export function CommandPalette() {
               <span>Archive habit</span>
             </CommandItem>
             <CommandItem
-              className="text-red-400 data-[selected=true]:text-white"
+              className="text-red-400 data-[selected=true]:text-red-300"
               value="Delete habit remove permanently"
               onSelect={deleteFocusedHabit}
             >
@@ -833,29 +863,28 @@ export function CommandPalette() {
                   </CommandItem>
                 );
               })}
-              {projectsForGroup.map((project) => {
-                return (
-                  <CommandItem
-                    key={`project-${project.id}`}
-                    value={`project ${project.title}`}
-                    onSelect={() => {
-                      setOpen(false);
-                      void navigate({
-                        to: "/spaces/$spaceId/projects/$projectId",
-                        params: { spaceId, projectId: project.id },
-                      });
-                    }}
-                  >
-                    <span className="w-4 shrink-0 text-center text-base leading-none">
-                      {project.icon || "🟡"}
-                    </span>
-                    <span className="truncate">{project.title}</span>
-                    {project.isInbox && (
-                      <CommandShortcut>Inbox</CommandShortcut>
-                    )}
-                  </CommandItem>
-                );
-              })}
+              {projectsForGroup
+                .filter((project) => !project.isInbox)
+                .map((project) => {
+                  return (
+                    <CommandItem
+                      key={`project-${project.id}`}
+                      value={`project ${project.title}`}
+                      onSelect={() => {
+                        setOpen(false);
+                        void navigate({
+                          to: "/spaces/$spaceId/projects/$projectId",
+                          params: { spaceId, projectId: project.id },
+                        });
+                      }}
+                    >
+                      <span className="w-4 shrink-0 text-center text-base leading-none">
+                        {project.icon || "🟡"}
+                      </span>
+                      <span className="truncate">{project.title}</span>
+                    </CommandItem>
+                  );
+                })}
             </CommandGroup>
           );
         })}

@@ -46,6 +46,9 @@ import { ResizableDivider } from "@/components/DaysBoard/ResizableDivider.tsx";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { create } from "zustand";
 import { startOfDay } from "date-fns";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { TaskCounts } from "@/components/Sidebar/SidebarProjectItem.tsx";
+import { sidebarRowClassName } from "@/components/Sidebar/sidebarStyles.ts";
 
 const MIN_PROJECTS_LIST_WIDTH = 240;
 const MAX_PROJECTS_LIST_WIDTH = 520;
@@ -332,7 +335,7 @@ const ProjectItem = function ProjectItemComp({
   const handleDeleteClick = () => {
     if (!project) return;
     const shouldDelete = confirm(
-      "Are you sure you want to delete this project?",
+      `Delete "${project.title}" and all its tasks? You cannot undo this.`,
     );
     if (shouldDelete) {
       void dispatch(deleteProjects({ ids: [project.id] }));
@@ -354,18 +357,19 @@ const ProjectItem = function ProjectItemComp({
           linkRef.current?.click();
         }}
         className={cn(
-          "flex items-center rounded-md px-2 py-1 text-content group transition-all cursor-pointer",
+          sidebarRowClassName(isSelected),
+          "group cursor-pointer",
+          isSelected && "bg-surface-raised",
+          isFocused && "ring-2 ring-accent",
           closestEdge == "whole" && "ring-2 ring-accent bg-accent/10",
-          isSelected
-            ? "text-accent bg-accent/10"
-            : "text-content hover:bg-panel-hover",
         )}
       >
         <Popover>
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="text-base mr-4 flex-shrink-0 cursor-pointer"
+              aria-label={`Change icon for ${project.title}`}
+              className="flex w-4 flex-shrink-0 cursor-pointer justify-center text-[14px]"
             >
               {project.icon || "🟡"}
             </button>
@@ -396,76 +400,44 @@ const ProjectItem = function ProjectItemComp({
             if (el) el.draggable = false;
           }}
           projectId={project.id}
-          className="text-sm whitespace-nowrap overflow-hidden text-ellipsis pr-2 flex-1 min-w-0"
+          className="min-w-0 flex-1 truncate"
         >
           {project.title}
         </ProjectLink>
 
         <div
           className={cn(
-            "ml-auto flex items-center gap-1 text-xs tabular-nums text-content-tinted flex-shrink-0 ",
-            !project.isInbox && "group-hover:hidden",
+            !project.isInbox && "group-hover:hidden group-focus-within:hidden",
           )}
         >
-          {overdueTasksCount > 0 && (
-            <>
-              <span className="text-notice">{overdueTasksCount}</span>
-              <span className="text-content-tinted/50">|</span>
-            </>
-          )}
-          <span>{notDoneTasksCount}</span>
+          <TaskCounts
+            notDoneCount={notDoneTasksCount}
+            overdueCount={overdueTasksCount}
+          />
         </div>
 
-        <div
-          className={cn(
-            "ml-auto flex gap-2 text-content-tinted stroke-content hidden",
-            !project.isInbox && "group-hover:flex",
-          )}
-        >
-          <button
-            onClick={() => void handleEditClick()}
-            type="button"
-            className="cursor-pointer flex justify-center items-center"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              width="12"
-              height="13"
-              viewBox="0 0 12 13"
+        {!project.isInbox && (
+          <div className="hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
+            <button
+              onClick={() => void handleEditClick()}
+              type="button"
+              aria-label={`Rename ${project.title}`}
+              title="Rename"
+              className="flex size-6 cursor-pointer items-center justify-center rounded text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
             >
-              <path
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M11.136 3.357a1.527 1.527 0 1 0-2.16-2.16l-7.228 7.23c-.126.126-.22.28-.271.45L.76 11.235a.27.27 0 0 0 .338.337l2.358-.715c.17-.052.324-.144.45-.27l7.229-7.23Z"
-              />
-            </svg>
-          </button>
-
-          <button
-            onClick={handleDeleteClick}
-            type="button"
-            className="cursor-pointer flex justify-center items-center"
-          >
-            <svg
-              width="12"
-              height="13"
-              viewBox="0 0 12 13"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
+              <Pencil className="size-3.5" />
+            </button>
+            <button
+              onClick={handleDeleteClick}
+              type="button"
+              aria-label={`Delete ${project.title}`}
+              title="Delete"
+              className="flex size-6 cursor-pointer items-center justify-center rounded text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
             >
-              <path
-                d="M9.41667 2.91667V10.5C9.41667 10.7873 9.30253 11.0629 9.09937 11.266C8.8962 11.4692 8.62065 11.5833 8.33333 11.5833H2.91667C2.62935 11.5833 2.3538 11.4692 2.15063 11.266C1.94747 11.0629 1.83333 10.7873 1.83333 10.5V2.91667M0.75 2.91667H10.5M3.45833 2.91667V1.83333C3.45833 1.54602 3.57247 1.27047 3.77563 1.0673C3.9788 0.864137 4.25435 0.75 4.54167 0.75H6.70833C6.99565 0.75 7.2712 0.864137 7.47437 1.0673C7.67753 1.27047 7.79167 1.54602 7.79167 1.83333V2.91667"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        </div>
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {closestEdge == "bottom" && <DropProjectIndicator direction="bottom" />}
@@ -561,7 +533,7 @@ export const ProjectView = ({
       <div
         ref={projectsListRef}
         data-focus-column
-        className="relative h-full bg-surface-elevated ml-auto flex flex-col shrink-0 ring-1 ring-ring"
+        className="relative ml-auto flex h-full shrink-0 flex-col border-l border-ring bg-surface-sidebar max-sm:hidden"
         style={{ width: `${projectsListWidth}px` }}
       >
         <ResizableDivider
@@ -569,10 +541,21 @@ export const ProjectView = ({
           onResizePosition={handleProjectsListResize}
           className="left-0 top-0 "
         />
-        <div className="flex justify-center text-content-tinted my-3 mx-3 text-[13px] font-medium">
-          Projects
+        <div className="flex h-10 shrink-0 items-center justify-between pl-4 pr-2">
+          <h2 className="text-[12px] font-medium text-content-tinted-2">
+            Projects
+          </h2>
+          <button
+            type="button"
+            onClick={() => void handleAddProjectClick()}
+            aria-label="Add project"
+            title="Add project"
+            className="flex size-7 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
+          >
+            <Plus className="size-4" />
+          </button>
         </div>
-        <div className="h-full overflow-y-auto flex flex-col gap-1 px-3 py-2 text-sm overflow-x-hidden text-ellipsis">
+        <div className="flex h-full flex-col gap-px overflow-x-hidden overflow-y-auto px-2 pb-3">
           <ProjectItem
             projectLink={projectLink}
             project={inboxProject.project}
@@ -595,15 +578,6 @@ export const ProjectView = ({
               />
             ),
           )}
-        </div>
-        <div className="flex text-center items-center justify-center pb-3 pt-2 border-t border-ring">
-          <button
-            type="button"
-            onClick={() => void handleAddProjectClick()}
-            className="cursor-pointer text-[13px] text-content-tinted hover:text-accent transition-colors"
-          >
-            + Add Project
-          </button>
         </div>
       </div>
     </div>

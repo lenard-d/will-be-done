@@ -6,6 +6,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Repeat2,
   Trash2,
 } from "lucide-react";
 import {
@@ -27,10 +28,12 @@ import {
   useAsyncSelector,
 } from "@will-be-done/hyperdb/react";
 import {
+  ColumnTitle,
   TasksColumn,
   TasksColumnAction,
   TasksColumnGrid,
 } from "@/components/TasksGrid/TasksGrid";
+import { PageHeader } from "@/components/Layout/PageHeader";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -82,11 +85,11 @@ const RoutineActionsMenu = ({
     <DropdownMenuTrigger asChild>
       <button
         type="button"
-        className="mb-2 cursor-pointer text-white lg:hidden"
+        className="flex size-11 sm:size-7 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content lg:hidden"
         title={`${column.title} actions`}
         aria-label={`${column.title} actions`}
       >
-        <MoreHorizontal className="size-4 rotate-180" />
+        <MoreHorizontal className="size-4" />
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" className="min-w-52">
@@ -229,7 +232,7 @@ const RoutineColumnView = ({
     if (
       !column.routine ||
       !window.confirm(
-        `Permanently delete "${column.routine.title}"? Its habits will move to HABITS.`,
+        `Permanently delete "${column.routine.title}"? Its habits move to "No routine".`,
       )
     ) {
       return;
@@ -260,11 +263,7 @@ const RoutineColumnView = ({
       onAddClick={addHabit}
       addButtonLabel={`Add habit to ${column.title}`}
       canDrop={canDropHabit}
-      header={
-        <div className="uppercase text-content text-xl font-bold">
-          {column.title}
-        </div>
-      }
+      header={<ColumnTitle>{column.title}</ColumnTitle>}
       actions={
         <>
           {actionsMenu}
@@ -287,7 +286,7 @@ const RoutineColumnView = ({
                 disabled={routineIndex <= 0}
                 onClick={() => move("left")}
               >
-                <MoveLeftIcon className="rotate-180" />
+                <MoveLeftIcon />
               </TasksColumnAction>
               <TasksColumnAction
                 label="Move routine right"
@@ -296,26 +295,21 @@ const RoutineColumnView = ({
                 }
                 onClick={() => move("right")}
               >
-                <MoveRightIcon className="rotate-180" />
+                <MoveRightIcon />
               </TasksColumnAction>
               <TasksColumnAction label="Archive routine" onClick={archive}>
-                <Archive className="size-4 rotate-180" />
+                <Archive className="size-4" />
               </TasksColumnAction>
               <TasksColumnAction label="Delete routine" onClick={remove}>
-                <TrashIcon className="rotate-180" />
+                <TrashIcon />
               </TasksColumnAction>
-              <TasksColumnAction
-                className="mb-6"
-                label="Edit routine"
-                onClick={edit}
-              >
-                <PencilIcon className="rotate-180" />
+              <TasksColumnAction label="Edit routine" onClick={edit}>
+                <PencilIcon />
               </TasksColumnAction>
             </>
           )}
           {!column.routine && (
             <TasksColumnAction
-              className="mb-6"
               label="Add routine"
               onClick={() => addRoutine("top")}
             >
@@ -372,45 +366,62 @@ export const HabitsView = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <header className="w-full flex-shrink-0 pt-11 sm:pt-5 mb-6">
-        <div className="max-w-lg mx-auto px-4">
-          <h1 className="text-3xl font-bold uppercase text-content leading-tight">
-            Habits
-          </h1>
-        </div>
-      </header>
-
-      <div className="flex-1 min-h-0">
-        <TasksColumnGrid columnsCount={Math.max(columns.length, 1)}>
-          {columns.length === 0 ? (
-            <TasksColumn
-              isHidden
-              onHideClick={addRoutine}
-              columnModelId="virtual:habit-routine:create"
-              columnModelType={routineType}
-              onAddClick={addRoutine}
-              addButtonLabel="Add routine"
-              canDrop={() => false}
-              header={
-                <div className="uppercase text-content text-xl font-bold">
-                  ROUTINES
-                </div>
-              }
+      <PageHeader
+        title="Habits"
+        actions={
+          columns.length > 0 ? (
+            <button
+              type="button"
+              onClick={addRoutine}
+              className="flex h-11 sm:h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[13px] text-content-tinted hover:bg-surface-elevated hover:text-content"
             >
-              {null}
-            </TasksColumn>
-          ) : (
-            columns.map((column) => (
+              <Plus className="size-3.5" aria-hidden />
+              Add routine
+            </button>
+          ) : null
+        }
+      />
+
+      <div className="flex-1 min-h-0 pt-2">
+        {columns.length === 0 ? (
+          <HabitsEmptyState onAddRoutine={addRoutine} />
+        ) : (
+          <TasksColumnGrid columnsCount={Math.max(columns.length, 1)}>
+            {columns.map((column) => (
               <RoutineColumnView
                 key={column.id}
                 column={column}
                 columns={columns}
                 routineIds={routineIds}
               />
-            ))
-          )}
-        </TasksColumnGrid>
+            ))}
+          </TasksColumnGrid>
+        )}
       </div>
     </div>
   );
 };
+
+/** First run: say what a habit and a routine are, and offer the first step. */
+const HabitsEmptyState = ({ onAddRoutine }: { onAddRoutine: () => void }) => (
+  <div className="mx-auto flex max-w-sm flex-col items-start gap-3 px-6 pt-16 sm:pt-24">
+    <div className="flex size-9 items-center justify-center rounded-lg bg-surface-elevated text-content-tinted">
+      <Repeat2 className="size-4" aria-hidden />
+    </div>
+    <h2 className="text-[16px] font-semibold text-content">
+      Add your first routine
+    </h2>
+    <p className="text-[14px] leading-6 text-content-tinted">
+      A routine groups habits you do together, for example Morning or Workout.
+      Check off each habit once a day to build a streak.
+    </p>
+    <button
+      type="button"
+      onClick={onAddRoutine}
+      className="mt-1 flex h-11 sm:h-8 cursor-pointer items-center gap-1.5 rounded-md bg-accent px-3 text-[13px] font-medium text-white hover:bg-accent-hover"
+    >
+      <Plus className="size-3.5" aria-hidden />
+      Add routine
+    </button>
+  </div>
+);

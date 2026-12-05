@@ -1,3 +1,4 @@
+import { Plus } from "lucide-react";
 import { SortedTaskList } from "@/components/TaskSorting/SortedTaskList";
 import { TaskSortControl } from "@/components/TaskSorting/TaskSortControl";
 import { useTaskSorting } from "@/components/TaskSorting/useTaskSorting";
@@ -174,17 +175,15 @@ const SectionSection = ({
     <div className="mb-5">
       {/* Section header */}
       <div
-        className={cn(
-          "flex items-center gap-1 mb-2 px-1 rounded-md transition-all",
-          {
-            "ring-2 ring-accent": isDndOver || isPlaceholderFocused,
-          },
-        )}
+        className={cn("flex items-center gap-1 mb-1 pl-1 rounded-md", {
+          "ring-2 ring-accent": isDndOver || isPlaceholderFocused,
+        })}
       >
         <button
           type="button"
           onClick={() => void handleTitleClick()}
-          className="text-xs uppercase text-subheader font-semibold flex-1 min-w-0 text-left hover:text-primary transition-colors cursor-pointer truncate py-0.5"
+          title="Rename section"
+          className="min-h-11 min-w-0 flex-1 cursor-pointer truncate text-left text-[14px] font-semibold text-content"
         >
           {section.title || <span className="opacity-40">Untitled</span>}
         </button>
@@ -195,8 +194,9 @@ const SectionSection = ({
             onClick={() =>
               void dispatch(moveLeft({ projectSectionId: projectSectionId }))
             }
-            className="w-5 h-5 flex items-center justify-center text-content-tinted hover:text-primary transition-colors cursor-pointer rounded"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
             title="Move up"
+            aria-label="Move section up"
           >
             <ArrowUp />
           </button>
@@ -205,16 +205,18 @@ const SectionSection = ({
             onClick={() =>
               void dispatch(moveRight({ projectSectionId: projectSectionId }))
             }
-            className="w-5 h-5 flex items-center justify-center text-content-tinted hover:text-primary transition-colors cursor-pointer rounded"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
             title="Move down"
+            aria-label="Move section down"
           >
             <ArrowDown />
           </button>
           <button
             type="button"
             onClick={handleDelete}
-            className="w-5 h-5 flex items-center justify-center text-content-tinted hover:text-notice transition-colors cursor-pointer rounded"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
             title="Delete section"
+            aria-label="Delete section"
           >
             <TrashIcon />
           </button>
@@ -225,18 +227,9 @@ const SectionSection = ({
       <button
         type="button"
         onClick={handleAddTask}
-        className="w-full flex items-center justify-center gap-2 text-sm text-content-tinted/60 hover:text-content-tinted py-1.5 mb-2 transition-colors group/add cursor-pointer"
+        className="mb-2 flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-[14px] text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
       >
-        <span className="w-4 h-4 rounded-full border border-current flex items-center justify-center flex-shrink-0 opacity-60 group-hover/add:opacity-100 transition-opacity">
-          <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-            <path
-              d="M4 1v6M1 4h6"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </span>
+        <Plus className="size-4" aria-hidden />
         <span>Add task</span>
       </button>
 
@@ -281,7 +274,7 @@ const SectionSection = ({
           {!isShowMore && doneItemsForDisplay.length > 3 && (
             <button
               onClick={() => setIsShowMore(true)}
-              className="cursor-pointer text-subheader text-sm px-1"
+              className="min-h-11 cursor-pointer px-3 text-left text-[13px] text-content-tinted-2 hover:text-content"
               type="button"
             >
               Show more ({doneItemsForDisplay.length - 3})
@@ -316,18 +309,9 @@ const AddSectionButton = ({ onClick }: { onClick: () => void }) => (
   <button
     type="button"
     onClick={onClick}
-    className="w-full flex items-center justify-center gap-2 text-sm text-content-tinted/50 hover:text-content-tinted py-1.5 mt-1 transition-colors group/sec cursor-pointer"
+    className="mt-1 flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-[14px] text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
   >
-    <span className="w-4 h-4 rounded border border-current flex items-center justify-center flex-shrink-0 opacity-50 group-hover/sec:opacity-100 transition-opacity">
-      <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-        <path
-          d="M4 1v6M1 4h6"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
-    </span>
+    <Plus className="size-4" aria-hidden />
     <span>Add section</span>
   </button>
 );

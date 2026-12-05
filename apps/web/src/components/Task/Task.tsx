@@ -43,7 +43,7 @@ import {
   getDOMSiblings,
 } from "@/components/Focus/domNavigation.ts";
 import clsx from "clsx";
-import { CircleDashed, RotateCw } from "lucide-react";
+import { Calendar as CalendarIcon, CircleDashed, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   addToDailyList,
@@ -123,8 +123,8 @@ export const DropTaskIndicator = ({
     <div
       className={clsx(
         "absolute left-0 right-0 bottom-0 w-full bg-accent h-[2px] rounded-full",
-        direction == "top" && "top-[-9px]",
-        direction == "bottom" && "bottom-[-9px]",
+        direction == "top" && "top-[-5px]",
+        direction == "bottom" && "bottom-[-5px]",
       )}
     ></div>
   );
@@ -166,7 +166,6 @@ export const PreloadedTaskComp = ({
   alwaysShowProject,
   newTaskParams,
   displayLastScheduleTime,
-  centerScheduleDate,
   isOnTimeline,
 }: {
   item: Item;
@@ -180,7 +179,6 @@ export const PreloadedTaskComp = ({
   alwaysShowProject?: boolean;
   newTaskParams?: Partial<Task>;
   displayLastScheduleTime?: boolean;
-  centerScheduleDate?: boolean;
   isOnTimeline?: boolean;
 }) => {
   const dispatch = useAsyncDispatch();
@@ -1201,6 +1199,7 @@ export const PreloadedTaskComp = ({
         textarea.value !== submittedTitle
       )
         return;
+
       useFocusStore.getState().resetEdit();
       textarea.blur();
       ref.current?.focus();
@@ -1269,6 +1268,8 @@ export const PreloadedTaskComp = ({
           isFocused,
           isDone: isTask(item) && item.state === "done",
           isOnTimeline,
+          nature:
+            isTask(item) || isTaskTemplate(item) ? item.nature : undefined,
         })}
         style={{}}
         onClick={() =>
@@ -1373,7 +1374,7 @@ export const PreloadedTaskComp = ({
             </div>
             <div
               className={clsx(
-                "flex items-start gap-1.5 rounded-t-lg px-2 pt-2 font-medium pr-6",
+                "flex items-start gap-2.5 rounded-t-lg px-3 pt-2.5 pr-7 leading-5",
               )}
             >
               {isTask(item) && (
@@ -1432,99 +1433,69 @@ export const PreloadedTaskComp = ({
             )}
           </div>
           <div
-            className={cn(
-              taskCardFooterClassName({
-                isDone: isTask(item) && item.state === "done",
-                nature:
-                  isTask(item) || isTaskTemplate(item)
-                    ? item.nature
-                    : undefined,
-              }),
-              centerScheduleDate && displayLastScheduleTime
-                ? "grid grid-cols-[1fr_auto_1fr] items-center gap-1"
-                : "flex items-center justify-between",
-            )}
+            className={taskCardFooterClassName({
+              isDone: isTask(item) && item.state === "done",
+            })}
           >
-            <div>{section.title}</div>
+            {/* Meta line: where the task lives, then when it is planned. */}
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-[26px]">
+              {(alwaysShowProject ||
+                displayedUnderProjectId !== project.id) && (
+                <>
+                  <button
+                    type="button"
+                    className="flex min-w-0 shrink cursor-pointer items-center gap-1 truncate rounded hover:text-content"
+                    onClick={handleOpenProject}
+                  >
+                    <span aria-hidden className="shrink-0">
+                      {project.icon || "🟡"}
+                    </span>
+                    <span className="truncate">{project.title}</span>
+                  </button>
+                  <span aria-hidden className="shrink-0 opacity-60">
+                    /
+                  </span>
+                </>
+              )}
+              <div className="min-w-0 truncate">{section.title}</div>
+            </div>
 
             {displayLastScheduleTime && isTask(item) && (
-              <div
-                className={cn(
-                  centerScheduleDate ? "flex justify-center" : undefined,
-                )}
-              >
-                <TaskDatePicker
-                  taskId={taskId}
-                  currentDate={lastScheduleTime}
-                  open={isDatePickerOpen}
-                  onOpenChange={setIsDatePickerOpen}
-                  onCloseAutoFocus={focusTaskOnOverlayCloseAutoFocus}
-                  trigger={
-                    <button
-                      type="button"
-                      className={cn(
-                        "flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer",
-                        "hover:bg-black/5 dark:hover:bg-white/5",
-                        shouldHighlightTime
-                          ? "text-amber-400"
-                          : "hover:text-content",
-                      )}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                      }}
-                    >
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 10 10"
-                        fill="none"
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="shrink-0"
-                      >
-                        <rect
-                          x="0.5"
-                          y="1.5"
-                          width="9"
-                          height="8"
-                          rx="1.5"
-                          stroke="currentColor"
-                        />
-                        <path
-                          d="M3 0.5V2.5M7 0.5V2.5"
-                          stroke="currentColor"
-                          strokeLinecap="round"
-                        />
-                        <path d="M0.5 4.5H9.5" stroke="currentColor" />
-                      </svg>
-                      <span>
-                        {lastScheduleTime
-                          ? format(
-                              lastScheduleTime,
-                              lastScheduleTime.getFullYear() ===
-                                new Date().getFullYear()
-                                ? "MMM d"
-                                : "MMM d, yyyy",
-                            )
-                          : "No date"}
-                      </span>
-                    </button>
-                  }
-                />
-              </div>
-            )}
-
-            {(alwaysShowProject || displayedUnderProjectId !== project.id) && (
-              <button
-                className={cn(
-                  "cursor-pointer",
-                  centerScheduleDate && displayLastScheduleTime
-                    ? "text-right justify-self-end"
-                    : "text-right",
-                )}
-                onClick={handleOpenProject}
-              >
-                {project.icon || "🟡"} {project.title}
-              </button>
+              <TaskDatePicker
+                taskId={taskId}
+                currentDate={lastScheduleTime}
+                open={isDatePickerOpen}
+                onOpenChange={setIsDatePickerOpen}
+                onCloseAutoFocus={focusTaskOnOverlayCloseAutoFocus}
+                trigger={
+                  <button
+                    type="button"
+                    className={cn(
+                      "-mr-1 flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 tabular-nums transition-colors",
+                      "hover:bg-white/5",
+                      shouldHighlightTime
+                        ? "text-notice"
+                        : "hover:text-content",
+                    )}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                    }}
+                  >
+                    <CalendarIcon className="size-3 shrink-0" aria-hidden />
+                    <span>
+                      {lastScheduleTime
+                        ? format(
+                            lastScheduleTime,
+                            lastScheduleTime.getFullYear() ===
+                              new Date().getFullYear()
+                              ? "MMM d"
+                              : "MMM d, yyyy",
+                          )
+                        : "No date"}
+                    </span>
+                  </button>
+                }
+              />
             )}
           </div>
         </>
@@ -1555,7 +1526,6 @@ export const TaskComp = ({
   alwaysShowProject,
   newTaskParams,
   displayLastScheduleTime,
-  centerScheduleDate,
 }: {
   taskId: string;
   listItemId: string;
@@ -1564,7 +1534,6 @@ export const TaskComp = ({
   alwaysShowProject?: boolean;
   newTaskParams?: Partial<Task>;
   displayLastScheduleTime?: boolean;
-  centerScheduleDate?: boolean;
 }) => {
   const { data: item } = useAsyncSelector({
     selector: projectSectionItemByIdOrDefault,
@@ -1602,7 +1571,6 @@ export const TaskComp = ({
       alwaysShowProject={alwaysShowProject}
       newTaskParams={newTaskParams}
       displayLastScheduleTime={displayLastScheduleTime}
-      centerScheduleDate={centerScheduleDate}
       hasCheclistItems={undefined}
     />
   );

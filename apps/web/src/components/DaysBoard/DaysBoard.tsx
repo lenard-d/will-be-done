@@ -23,6 +23,7 @@ import { NavPanel } from "./NavPanel.tsx";
 import { useCurrentDMY, useHiddenDays } from "./hooks.tsx";
 import { ProjectView } from "../ProjectView/ProvecjtView.tsx";
 import {
+  ColumnTitle,
   TasksColumn,
   TasksColumnGrid,
 } from "@/components/TasksGrid/TasksGrid.tsx";
@@ -31,7 +32,6 @@ import { create } from "zustand";
 import { Link } from "@tanstack/react-router";
 import { Route } from "@/routes/spaces.$spaceId.tsx";
 import { getStashOpenWidth, useStashOpen, useStashSize } from "./StashStore.ts";
-import { ItemDetails } from "@/components/ItemDetails/ItemDetails.tsx";
 import { Stash } from "@/components/Stash/Stash.tsx";
 import { useGlobalListener } from "@/components/GlobalListener/hooks.tsx";
 import { isInputElement } from "@/utils/isInputElement.ts";
@@ -84,34 +84,19 @@ const ColumnView = ({
       isHidden={isHidden}
       onHideClick={handleHideClick}
       header={
-        <>
-          <div className="inline-block text-xs text-subheader mr-4">
-            {format(dailyList.date, "dd MMM")}
-          </div>
-          <div
-            className={cn("uppercase text-content text-3xl font-bold ", {
-              "text-accent": isToday,
-            })}
-          >
-            {format(dailyList.date, "EEEE")}
-          </div>
-          <span
-            className="flex items-center justify-center w-5 h-5 rounded-full bg-content-tinted/10 text-[11px] font-semibold tabular-nums text-content-tinted/60 leading-none self-center"
-            style={{
-              writingMode: "horizontal-tb",
-              textOrientation: "initial",
-              transform: "rotate(180deg)",
-            }}
-          >
-            {itemsForDisplay.length > 0 ? itemsForDisplay.length : ""}
-          </span>
-        </>
+        <ColumnTitle
+          count={itemsForDisplay.length}
+          meta={format(dailyList.date, "MMM d")}
+          isCurrent={isToday}
+        >
+          {format(dailyList.date, "EEEE")}
+        </ColumnTitle>
       }
       columnModelId={dailyList.id}
       columnModelType={dailyList.type}
       onAddClick={handleAddClick}
     >
-      <div className={cn("flex flex-col gap-4 w-full py-4")}>
+      <div className={cn("flex flex-col gap-2 w-full py-3")}>
         <SortedTaskList items={itemsForDisplay} mode={sortMode} calendar>
           {(displayData) => {
             return (
@@ -327,73 +312,73 @@ const BoardView = ({
 
   return (
     <div data-task-sort-view="timeline" className="flex h-full w-full">
-      <div ref={rootRef} className="flex flex-col h-full flex-1 min-w-0">
-        <div
-          className={cn(
-            "overflow-y-auto pt-24 min-[650px]:pt-10",
-            heightTransitionClass,
-          )}
-          style={{
-            height: projectsViewHidden
-              ? "100%"
-              : `${100 - projectsViewHeight}%`,
-          }}
-        >
-          <TasksColumnGrid
-            columnsCount={7}
-            floatingColumn={<Stash />}
-            paddingLeft={isStashOpen ? getStashOpenWidth(stashWidth) : 32}
+      <div className="flex flex-col h-full flex-1 min-w-0">
+        <NavPanel
+          previousDate={previousDate}
+          nextDate={nextDate}
+          selectedDate={selectedDate}
+          selectedProjectId={selectedProjectId}
+        />
+        <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
+          <div
+            className={cn(
+              "min-h-0 overflow-y-auto pt-2",
+              heightTransitionClass,
+            )}
+            style={{
+              height: projectsViewHidden
+                ? "100%"
+                : `${100 - projectsViewHeight}%`,
+            }}
           >
-            {dailyLists.map((dailyList) => (
-              <ColumnView
-                dailyList={dailyList}
-                onTaskAdd={handleAddTask}
-                key={dailyList.id}
-              />
-            ))}
-          </TasksColumnGrid>
-          <NavPanel
-            previousDate={previousDate}
-            nextDate={nextDate}
-            selectedDate={selectedDate}
-            selectedProjectId={selectedProjectId}
-          />
-        </div>
-        <div
-          className={cn("w-full relative", heightTransitionClass)}
-          style={{
-            height: projectsViewHidden ? "0" : `${projectsViewHeight}%`,
-          }}
-        >
-          <ResizableDivider
-            onResizePosition={handleProjectsResize}
-            onResizeStart={() => setIsProjectsResizing(true)}
-            onResizeEnd={() => setIsProjectsResizing(false)}
-            onHideClick={handleHideClick}
-            isHidden={projectsViewHidden}
-          />
-
-          <div className="absolute inset-0 overflow-hidden">
-            <div
-              aria-hidden={projectsViewHidden}
-              className={cn(
-                "h-full transition-transform duration-300 ease-out",
-                projectsViewHidden
-                  ? "translate-y-6 pointer-events-none"
-                  : "translate-y-0",
-              )}
+            <TasksColumnGrid
+              columnsCount={7}
+              floatingColumn={<Stash />}
+              paddingLeft={isStashOpen ? getStashOpenWidth(stashWidth) : 32}
             >
-              <ProjectView
-                selectedProjectId={selectedProjectId}
-                projectLink={ProjectLink}
-                selectedDate={selectedDate}
-              />
+              {dailyLists.map((dailyList) => (
+                <ColumnView
+                  dailyList={dailyList}
+                  onTaskAdd={handleAddTask}
+                  key={dailyList.id}
+                />
+              ))}
+            </TasksColumnGrid>
+          </div>
+          <div
+            className={cn("w-full relative", heightTransitionClass)}
+            style={{
+              height: projectsViewHidden ? "0" : `${projectsViewHeight}%`,
+            }}
+          >
+            <ResizableDivider
+              onResizePosition={handleProjectsResize}
+              onResizeStart={() => setIsProjectsResizing(true)}
+              onResizeEnd={() => setIsProjectsResizing(false)}
+              onHideClick={handleHideClick}
+              isHidden={projectsViewHidden}
+            />
+
+            <div className="absolute inset-0 overflow-hidden">
+              <div
+                aria-hidden={projectsViewHidden}
+                className={cn(
+                  "h-full transition-transform duration-300 ease-out",
+                  projectsViewHidden
+                    ? "translate-y-6 pointer-events-none"
+                    : "translate-y-0",
+                )}
+              >
+                <ProjectView
+                  selectedProjectId={selectedProjectId}
+                  projectLink={ProjectLink}
+                  selectedDate={selectedDate}
+                />
+              </div>
             </div>
           </div>
         </div>
       </div>
-
-      <ItemDetails />
     </div>
   );
 };

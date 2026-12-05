@@ -120,8 +120,11 @@ export function ItemDetails() {
       <button
         type="button"
         onClick={toggle}
+        aria-label={isPanelOpen ? "Hide details panel" : "Show details panel"}
+        aria-expanded={isPanelOpen}
+        title={isPanelOpen ? "Hide details (V)" : "Show details (V)"}
         className={cn(
-          "absolute top-1/2 -translate-y-1/2 z-10 w-3 h-6 bg-task-panel border border-task-panel-ring/40 border-r-0 rounded-l-md flex justify-center items-center cursor-pointer hover:brightness-125 focus:outline-none",
+          "absolute top-1/2 -translate-y-1/2 z-10 w-4 h-10 bg-surface-sidebar ring-1 ring-ring rounded-l-md flex justify-center items-center cursor-pointer text-content-tinted-2 hover:bg-surface-raised hover:text-content max-sm:hidden",
           buttonTransitionClass,
         )}
         style={{
@@ -133,12 +136,9 @@ export function ItemDetails() {
           width={3}
           height={6}
           fill="none"
-          className={cn(
-            "text-content-tinted transition-transform duration-300 ease-out",
-            {
-              "rotate-180": isPanelOpen,
-            },
-          )}
+          className={cn("transition-transform duration-300 ease-out", {
+            "rotate-180": isPanelOpen,
+          })}
         >
           <path
             stroke="currentColor"
@@ -154,8 +154,8 @@ export function ItemDetails() {
         className={cn(
           "absolute right-0 top-0 h-full",
           widthTransitionClass,
-          "bg-task-panel/95 backdrop-blur-sm safari:bg-task-panel safari:backdrop-blur-none",
-          isPanelOpen && "border-l border-task-panel-ring/20",
+          "bg-surface-sidebar",
+          isPanelOpen && "border-l border-ring",
           "overflow-hidden",
         )}
         style={{
@@ -173,6 +173,8 @@ export function ItemDetails() {
         )}
         <div
           aria-hidden={!isPanelOpen}
+          // A closed panel keeps its content mounted; inert keeps Tab out.
+          inert={!isPanelOpen}
           data-testid="item-details-panel"
           className={cn(
             "h-full overflow-y-auto transition-[transform,opacity] duration-300 ease-out",
@@ -183,10 +185,10 @@ export function ItemDetails() {
           style={{ width: `${width}px` }}
         >
           {/* Header */}
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-task-panel-divider">
-            <span className="text-content-tinted text-xs font-medium flex-1">
-              Item Details
-            </span>
+          <div className="flex h-12 items-center gap-2 px-4">
+            <h2 className="flex-1 text-[13px] font-medium text-content-tinted">
+              Details
+            </h2>
           </div>
 
           {hasItem && itemId ? (
@@ -197,9 +199,27 @@ export function ItemDetails() {
               isEditingDescription={isEditingDescription}
               setIsEditingDescription={setIsEditingDescription}
             />
-          ) : null}
+          ) : (
+            <ItemDetailsEmpty />
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Shown when the panel is open but no task, template or habit has focus. */
+function ItemDetailsEmpty() {
+  return (
+    <div className="px-4 pt-8 text-[13px] leading-5 text-content-tinted-2">
+      <p className="text-content-tinted">No task selected</p>
+      <p className="mt-1">
+        Select a task to see its notes, checklist and repeat rule. Press{" "}
+        <kbd className="rounded border border-ring px-1 font-sans text-[12px]">
+          V
+        </kbd>{" "}
+        to hide this panel.
+      </p>
     </div>
   );
 }

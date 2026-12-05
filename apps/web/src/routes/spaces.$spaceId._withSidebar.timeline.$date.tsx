@@ -2,7 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import { addDays, parse, startOfDay } from "date-fns";
-import { GlobalLayout } from "@/components/Layout/GlobalLayout.tsx";
 import { Board } from "@/components/DaysBoard/DaysBoard.tsx";
 import { selectedProject } from "@/components/ProjectView/selectors.ts";
 import { asyncDispatch, preloadSelectorAsync } from "@will-be-done/hyperdb";
@@ -23,7 +22,9 @@ const filterParams = z.object({
   projectId: z.string().default("inbox"),
 });
 
-export const Route = createFileRoute("/spaces/$spaceId/timeline/$date")({
+export const Route = createFileRoute(
+  "/spaces/$spaceId/_withSidebar/timeline/$date",
+)({
   component: RouteComponent,
   validateSearch: zodValidator(filterParams),
   loaderDeps: ({ search }) => ({ projectId: search.projectId }),
@@ -115,11 +116,9 @@ function RouteComponent() {
   });
 
   return (
-    <GlobalLayout>
-      <Board
-        selectedDate={date}
-        selectedProjectId={projectId === "inbox" ? inboxProjectId : projectId}
-      />
-    </GlobalLayout>
+    <Board
+      selectedDate={date}
+      selectedProjectId={projectId === "inbox" ? inboxProjectId : projectId}
+    />
   );
 }

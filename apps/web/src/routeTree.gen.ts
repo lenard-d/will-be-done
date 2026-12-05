@@ -21,11 +21,11 @@ import { Route as SpacesSpaceIdWithSidebarRouteImport } from './routes/spaces.$s
 import { Route as SpacesSpaceIdTimelineIndexRouteImport } from './routes/spaces.$spaceId.timeline.index'
 import { Route as SpacesSpaceIdProjectsIndexRouteImport } from './routes/spaces.$spaceId.projects.index'
 import { Route as SpacesSpaceIdDatesIndexRouteImport } from './routes/spaces.$spaceId.dates.index'
-import { Route as SpacesSpaceIdTimelineDateRouteImport } from './routes/spaces.$spaceId.timeline.$date'
 import { Route as SpacesSpaceIdItemDetailsItemIdRouteImport } from './routes/spaces.$spaceId.item-details.$itemId'
 import { Route as SpacesSpaceIdWithSidebarStatsRouteImport } from './routes/spaces.$spaceId._withSidebar.stats'
 import { Route as SpacesSpaceIdWithSidebarHabitsRouteImport } from './routes/spaces.$spaceId._withSidebar.habits'
 import { Route as SpacesSpaceIdWithSidebarAllTasksRouteImport } from './routes/spaces.$spaceId._withSidebar.all-tasks'
+import { Route as SpacesSpaceIdWithSidebarTimelineDateRouteImport } from './routes/spaces.$spaceId._withSidebar.timeline.$date'
 import { Route as SpacesSpaceIdWithSidebarProjectsProjectIdRouteImport } from './routes/spaces.$spaceId._withSidebar.projects.$projectId'
 import { Route as SpacesSpaceIdWithSidebarDatesDateRouteImport } from './routes/spaces.$spaceId._withSidebar.dates.$date'
 
@@ -91,12 +91,6 @@ const SpacesSpaceIdDatesIndexRoute = SpacesSpaceIdDatesIndexRouteImport.update({
   path: '/dates/',
   getParentRoute: () => SpacesSpaceIdRoute,
 } as any)
-const SpacesSpaceIdTimelineDateRoute =
-  SpacesSpaceIdTimelineDateRouteImport.update({
-    id: '/timeline/$date',
-    path: '/timeline/$date',
-    getParentRoute: () => SpacesSpaceIdRoute,
-  } as any)
 const SpacesSpaceIdItemDetailsItemIdRoute =
   SpacesSpaceIdItemDetailsItemIdRouteImport.update({
     id: '/item-details/$itemId',
@@ -119,6 +113,12 @@ const SpacesSpaceIdWithSidebarAllTasksRoute =
   SpacesSpaceIdWithSidebarAllTasksRouteImport.update({
     id: '/all-tasks',
     path: '/all-tasks',
+    getParentRoute: () => SpacesSpaceIdWithSidebarRoute,
+  } as any)
+const SpacesSpaceIdWithSidebarTimelineDateRoute =
+  SpacesSpaceIdWithSidebarTimelineDateRouteImport.update({
+    id: '/timeline/$date',
+    path: '/timeline/$date',
     getParentRoute: () => SpacesSpaceIdWithSidebarRoute,
   } as any)
 const SpacesSpaceIdWithSidebarProjectsProjectIdRoute =
@@ -147,12 +147,12 @@ export interface FileRoutesByFullPath {
   '/spaces/$spaceId/habits': typeof SpacesSpaceIdWithSidebarHabitsRoute
   '/spaces/$spaceId/stats': typeof SpacesSpaceIdWithSidebarStatsRoute
   '/spaces/$spaceId/item-details/$itemId': typeof SpacesSpaceIdItemDetailsItemIdRoute
-  '/spaces/$spaceId/timeline/$date': typeof SpacesSpaceIdTimelineDateRoute
   '/spaces/$spaceId/dates/': typeof SpacesSpaceIdDatesIndexRoute
   '/spaces/$spaceId/projects/': typeof SpacesSpaceIdProjectsIndexRoute
   '/spaces/$spaceId/timeline/': typeof SpacesSpaceIdTimelineIndexRoute
   '/spaces/$spaceId/dates/$date': typeof SpacesSpaceIdWithSidebarDatesDateRoute
   '/spaces/$spaceId/projects/$projectId': typeof SpacesSpaceIdWithSidebarProjectsProjectIdRoute
+  '/spaces/$spaceId/timeline/$date': typeof SpacesSpaceIdWithSidebarTimelineDateRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -165,12 +165,12 @@ export interface FileRoutesByTo {
   '/spaces/$spaceId/habits': typeof SpacesSpaceIdWithSidebarHabitsRoute
   '/spaces/$spaceId/stats': typeof SpacesSpaceIdWithSidebarStatsRoute
   '/spaces/$spaceId/item-details/$itemId': typeof SpacesSpaceIdItemDetailsItemIdRoute
-  '/spaces/$spaceId/timeline/$date': typeof SpacesSpaceIdTimelineDateRoute
   '/spaces/$spaceId/dates': typeof SpacesSpaceIdDatesIndexRoute
   '/spaces/$spaceId/projects': typeof SpacesSpaceIdProjectsIndexRoute
   '/spaces/$spaceId/timeline': typeof SpacesSpaceIdTimelineIndexRoute
   '/spaces/$spaceId/dates/$date': typeof SpacesSpaceIdWithSidebarDatesDateRoute
   '/spaces/$spaceId/projects/$projectId': typeof SpacesSpaceIdWithSidebarProjectsProjectIdRoute
+  '/spaces/$spaceId/timeline/$date': typeof SpacesSpaceIdWithSidebarTimelineDateRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -187,12 +187,12 @@ export interface FileRoutesById {
   '/spaces/$spaceId/_withSidebar/habits': typeof SpacesSpaceIdWithSidebarHabitsRoute
   '/spaces/$spaceId/_withSidebar/stats': typeof SpacesSpaceIdWithSidebarStatsRoute
   '/spaces/$spaceId/item-details/$itemId': typeof SpacesSpaceIdItemDetailsItemIdRoute
-  '/spaces/$spaceId/timeline/$date': typeof SpacesSpaceIdTimelineDateRoute
   '/spaces/$spaceId/dates/': typeof SpacesSpaceIdDatesIndexRoute
   '/spaces/$spaceId/projects/': typeof SpacesSpaceIdProjectsIndexRoute
   '/spaces/$spaceId/timeline/': typeof SpacesSpaceIdTimelineIndexRoute
   '/spaces/$spaceId/_withSidebar/dates/$date': typeof SpacesSpaceIdWithSidebarDatesDateRoute
   '/spaces/$spaceId/_withSidebar/projects/$projectId': typeof SpacesSpaceIdWithSidebarProjectsProjectIdRoute
+  '/spaces/$spaceId/_withSidebar/timeline/$date': typeof SpacesSpaceIdWithSidebarTimelineDateRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -209,12 +209,12 @@ export interface FileRouteTypes {
     | '/spaces/$spaceId/habits'
     | '/spaces/$spaceId/stats'
     | '/spaces/$spaceId/item-details/$itemId'
-    | '/spaces/$spaceId/timeline/$date'
     | '/spaces/$spaceId/dates/'
     | '/spaces/$spaceId/projects/'
     | '/spaces/$spaceId/timeline/'
     | '/spaces/$spaceId/dates/$date'
     | '/spaces/$spaceId/projects/$projectId'
+    | '/spaces/$spaceId/timeline/$date'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -227,12 +227,12 @@ export interface FileRouteTypes {
     | '/spaces/$spaceId/habits'
     | '/spaces/$spaceId/stats'
     | '/spaces/$spaceId/item-details/$itemId'
-    | '/spaces/$spaceId/timeline/$date'
     | '/spaces/$spaceId/dates'
     | '/spaces/$spaceId/projects'
     | '/spaces/$spaceId/timeline'
     | '/spaces/$spaceId/dates/$date'
     | '/spaces/$spaceId/projects/$projectId'
+    | '/spaces/$spaceId/timeline/$date'
   id:
     | '__root__'
     | '/'
@@ -248,12 +248,12 @@ export interface FileRouteTypes {
     | '/spaces/$spaceId/_withSidebar/habits'
     | '/spaces/$spaceId/_withSidebar/stats'
     | '/spaces/$spaceId/item-details/$itemId'
-    | '/spaces/$spaceId/timeline/$date'
     | '/spaces/$spaceId/dates/'
     | '/spaces/$spaceId/projects/'
     | '/spaces/$spaceId/timeline/'
     | '/spaces/$spaceId/_withSidebar/dates/$date'
     | '/spaces/$spaceId/_withSidebar/projects/$projectId'
+    | '/spaces/$spaceId/_withSidebar/timeline/$date'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -350,13 +350,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SpacesSpaceIdDatesIndexRouteImport
       parentRoute: typeof SpacesSpaceIdRoute
     }
-    '/spaces/$spaceId/timeline/$date': {
-      id: '/spaces/$spaceId/timeline/$date'
-      path: '/timeline/$date'
-      fullPath: '/spaces/$spaceId/timeline/$date'
-      preLoaderRoute: typeof SpacesSpaceIdTimelineDateRouteImport
-      parentRoute: typeof SpacesSpaceIdRoute
-    }
     '/spaces/$spaceId/item-details/$itemId': {
       id: '/spaces/$spaceId/item-details/$itemId'
       path: '/item-details/$itemId'
@@ -385,6 +378,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SpacesSpaceIdWithSidebarAllTasksRouteImport
       parentRoute: typeof SpacesSpaceIdWithSidebarRoute
     }
+    '/spaces/$spaceId/_withSidebar/timeline/$date': {
+      id: '/spaces/$spaceId/_withSidebar/timeline/$date'
+      path: '/timeline/$date'
+      fullPath: '/spaces/$spaceId/timeline/$date'
+      preLoaderRoute: typeof SpacesSpaceIdWithSidebarTimelineDateRouteImport
+      parentRoute: typeof SpacesSpaceIdWithSidebarRoute
+    }
     '/spaces/$spaceId/_withSidebar/projects/$projectId': {
       id: '/spaces/$spaceId/_withSidebar/projects/$projectId'
       path: '/projects/$projectId'
@@ -408,6 +408,7 @@ interface SpacesSpaceIdWithSidebarRouteChildren {
   SpacesSpaceIdWithSidebarStatsRoute: typeof SpacesSpaceIdWithSidebarStatsRoute
   SpacesSpaceIdWithSidebarDatesDateRoute: typeof SpacesSpaceIdWithSidebarDatesDateRoute
   SpacesSpaceIdWithSidebarProjectsProjectIdRoute: typeof SpacesSpaceIdWithSidebarProjectsProjectIdRoute
+  SpacesSpaceIdWithSidebarTimelineDateRoute: typeof SpacesSpaceIdWithSidebarTimelineDateRoute
 }
 
 const SpacesSpaceIdWithSidebarRouteChildren: SpacesSpaceIdWithSidebarRouteChildren =
@@ -420,6 +421,8 @@ const SpacesSpaceIdWithSidebarRouteChildren: SpacesSpaceIdWithSidebarRouteChildr
       SpacesSpaceIdWithSidebarDatesDateRoute,
     SpacesSpaceIdWithSidebarProjectsProjectIdRoute:
       SpacesSpaceIdWithSidebarProjectsProjectIdRoute,
+    SpacesSpaceIdWithSidebarTimelineDateRoute:
+      SpacesSpaceIdWithSidebarTimelineDateRoute,
   }
 
 const SpacesSpaceIdWithSidebarRouteWithChildren =
@@ -431,7 +434,6 @@ interface SpacesSpaceIdRouteChildren {
   SpacesSpaceIdWithSidebarRoute: typeof SpacesSpaceIdWithSidebarRouteWithChildren
   SpacesSpaceIdIndexRoute: typeof SpacesSpaceIdIndexRoute
   SpacesSpaceIdItemDetailsItemIdRoute: typeof SpacesSpaceIdItemDetailsItemIdRoute
-  SpacesSpaceIdTimelineDateRoute: typeof SpacesSpaceIdTimelineDateRoute
   SpacesSpaceIdDatesIndexRoute: typeof SpacesSpaceIdDatesIndexRoute
   SpacesSpaceIdProjectsIndexRoute: typeof SpacesSpaceIdProjectsIndexRoute
   SpacesSpaceIdTimelineIndexRoute: typeof SpacesSpaceIdTimelineIndexRoute
@@ -441,7 +443,6 @@ const SpacesSpaceIdRouteChildren: SpacesSpaceIdRouteChildren = {
   SpacesSpaceIdWithSidebarRoute: SpacesSpaceIdWithSidebarRouteWithChildren,
   SpacesSpaceIdIndexRoute: SpacesSpaceIdIndexRoute,
   SpacesSpaceIdItemDetailsItemIdRoute: SpacesSpaceIdItemDetailsItemIdRoute,
-  SpacesSpaceIdTimelineDateRoute: SpacesSpaceIdTimelineDateRoute,
   SpacesSpaceIdDatesIndexRoute: SpacesSpaceIdDatesIndexRoute,
   SpacesSpaceIdProjectsIndexRoute: SpacesSpaceIdProjectsIndexRoute,
   SpacesSpaceIdTimelineIndexRoute: SpacesSpaceIdTimelineIndexRoute,

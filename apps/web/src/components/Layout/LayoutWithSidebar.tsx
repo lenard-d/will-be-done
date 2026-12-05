@@ -1,11 +1,9 @@
-import { useLocation } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useSidebarStore } from "@/store/sidebarStore.ts";
 import { AppSidebar } from "@/components/Sidebar/AppSidebar.tsx";
 import {
   SidebarInset,
   SidebarProvider,
-  SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar.tsx";
 import { TOGGLE_SIDEBAR_EVENT } from "@/components/CommandPalette/CommandPalette.tsx";
@@ -29,8 +27,6 @@ export const LayoutWithSidebar = ({
   children: React.ReactNode;
   sidePanel?: React.ReactNode;
 }) => {
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const hasTaskHeader = /\/(all-tasks|projects\/[^/]+)\/?$/.test(pathname);
   const sidebarWidth = useSidebarStore((s) => s.width);
   const setSidebarWidth = useSidebarStore((s) => s.setWidth);
 
@@ -42,15 +38,20 @@ export const LayoutWithSidebar = ({
       onWidthChange={setSidebarWidth}
     >
       <SidebarCommandBridge />
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[100] focus:rounded-md focus:bg-surface-raised focus:px-3 focus:py-2 focus:text-[13px] focus:text-content"
+      >
+        Skip to content
+      </a>
       <AppSidebar />
       <SidebarInset className="min-h-0 min-w-0 flex-row bg-transparent">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {!hasTaskHeader && (
-            <header className="flex h-12 shrink-0 items-center gap-2 px-2 [app-region:no-drag]">
-              <SidebarTrigger className="shrink-0 cursor-pointer text-content-tinted hover:text-primary" />
-            </header>
-          )}
-          <div className="relative flex-1 min-h-0">{children}</div>
+        <div
+          id="main-content"
+          tabIndex={-1}
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+        >
+          {children}
         </div>
         {sidePanel}
       </SidebarInset>

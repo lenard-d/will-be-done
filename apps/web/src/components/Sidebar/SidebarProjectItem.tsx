@@ -1,4 +1,4 @@
-import { CSSProperties, useEffect, useRef, useState } from "react";
+import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
 import { type Project } from "@will-be-done/slices/space";
 import { cn } from "@/lib/utils.ts";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -19,6 +19,7 @@ import invariant from "tiny-invariant";
 import { DndModelData, isModelDNDData } from "@/lib/dnd/models.ts";
 import ReactDOM from "react-dom";
 import { useSidebar } from "@/components/ui/sidebar.tsx";
+import { sidebarRowClassName } from "./sidebarStyles.ts";
 
 type DndState =
   | { type: "idle" }
@@ -48,7 +49,7 @@ const DragPreview = ({
   style: CSSProperties;
 }) => (
   <div
-    className="flex items-center px-2 py-1.5 rounded-lg bg-panel ring-1 ring-ring"
+    className="flex items-center px-2 py-1.5 rounded-md bg-surface-raised ring-1 ring-ring"
     style={style}
   >
     <span className="text-base mr-2 flex-shrink-0">{icon}</span>
@@ -62,10 +63,13 @@ export const SidebarProjectItem = ({
   project,
   notDoneCount,
   overdueCount,
+  icon,
 }: {
   project: Project;
   notDoneCount: number;
   overdueCount: number;
+  /** Replaces the project emoji, for example the Inbox icon. */
+  icon?: ReactNode;
 }) => {
   const spaceId = Route.useParams().spaceId;
   const { isMobile, setOpenMobile } = useSidebar();
@@ -174,28 +178,27 @@ export const SidebarProjectItem = ({
         aria-current={isActive ? "page" : undefined}
         onClick={isMobile ? () => setOpenMobile(false) : undefined}
         className={cn(
-          "flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-colors w-full min-h-[40px]",
-          isActive
-            ? "text-accent bg-accent/10"
-            : "text-content-tinted hover:text-content hover:bg-surface-elevated",
+          sidebarRowClassName(isActive),
           isOver && "ring-2 ring-accent bg-accent/10",
         )}
       >
-        <span className="text-base flex-shrink-0" aria-hidden="true">
-          {project.icon || "🟡"}
-        </span>
-        <span className="flex-1 truncate">{project.title}</span>
-        {(notDoneCount > 0 || overdueCount > 0) && (
-          <span className="flex items-center gap-1 text-xs tabular-nums text-content-tinted">
-            {overdueCount > 0 && (
-              <>
-                <span className="text-notice">{overdueCount}</span>
-                <span className="text-content-tinted/50">|</span>
-              </>
-            )}
-            <span>{notDoneCount}</span>
+        {icon ? (
+          <span
+            className={isActive ? "text-accent-text" : "text-content-tinted-2"}
+            aria-hidden="true"
+          >
+            {icon}
+          </span>
+        ) : (
+          <span
+            className="flex w-4 shrink-0 justify-center text-[13px] leading-none"
+            aria-hidden="true"
+          >
+            {project.icon || "🟡"}
           </span>
         )}
+        <span className="flex-1 truncate">{project.title}</span>
+        <TaskCounts notDoneCount={notDoneCount} overdueCount={overdueCount} />
       </Link>
       {closestEdge === "bottom" && <DropIndicator direction="bottom" />}
       {dndState.type === "preview" &&
@@ -212,5 +215,39 @@ export const SidebarProjectItem = ({
           dndState.container,
         )}
     </div>
+  );
+};
+
+/**
+ * Open task count, with overdue tasks first in amber. The visible numbers
+ * keep the accessible name short ("Inbox 3"); the title explains them.
+ */
+export const TaskCounts = ({
+  notDoneCount,
+  overdueCount,
+}: {
+  notDoneCount: number;
+  overdueCount: number;
+}) => {
+  if (notDoneCount === 0 && overdueCount === 0) return null;
+
+  const title =
+    overdueCount > 0
+      ? `${overdueCount} overdue, ${notDoneCount} open`
+      : `${notDoneCount} open`;
+
+  return (
+    <span
+      title={title}
+      className="flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums text-content-tinted-2"
+    >
+      {overdueCount > 0 && (
+        <span className="flex items-center gap-1 text-notice">
+          <span aria-hidden className="size-1.5 rounded-full bg-notice" />
+          {overdueCount}
+        </span>
+      )}
+      <span>{notDoneCount}</span>
+    </span>
   );
 };

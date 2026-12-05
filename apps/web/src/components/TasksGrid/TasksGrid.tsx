@@ -62,7 +62,7 @@ export const TasksColumnAction = ({
 }) => (
   <button
     className={cn(
-      "invisible group-hover:visible group-focus-within:visible focus:visible cursor-pointer text-white mb-2 disabled:cursor-default disabled:opacity-20",
+      "flex size-11 sm:size-7 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content disabled:cursor-default disabled:opacity-30",
       className,
     )}
     type="button"
@@ -74,6 +74,12 @@ export const TasksColumnAction = ({
     {children}
   </button>
 );
+
+// Column actions show on hover or keyboard focus on desktop and always on
+// touch screens. "invisible" (not opacity) keeps hidden actions out of the
+// tab order and out of accessibility queries.
+const actionsVisibilityClassName =
+  "sm:invisible sm:group-hover:visible sm:group-focus-within:visible";
 
 type DailyListDndState = { type: "idle" } | { type: "is-task-over" };
 
@@ -91,6 +97,7 @@ export const TasksColumn = ({
   onAddClick,
   addButtonLabel = "Add item",
   actions,
+  pinnedActions,
   canDrop,
 }: {
   isHidden: boolean;
@@ -102,7 +109,10 @@ export const TasksColumn = ({
   panelWidth?: number | string;
   onAddClick?: () => void;
   addButtonLabel?: string;
+  /** Hidden until hover or focus on desktop: rename, move, delete. */
   actions?: React.ReactNode;
+  /** Always visible, for controls that show state, such as filters. */
+  pinnedActions?: React.ReactNode;
   canDrop?: (data: DndModelData) => boolean;
 }) => {
   const columnRef = useRef<HTMLDivElement>(null);
@@ -139,6 +149,9 @@ export const TasksColumn = ({
     );
   }, [canDrop, columnModelId, columnModelType]);
 
+  const headerRingClassName =
+    (isOver && isHidden) || isPlaceholderFocused ? "ring-2 ring-accent" : "";
+
   return (
     <div
       data-focus-column
@@ -146,7 +159,8 @@ export const TasksColumn = ({
       data-column-model-type={columnModelType}
       ref={columnRef}
       className={cn(
-        "relative flex h-full px-1 pt-1 flex-shrink-0 min-h-0 group",
+        "relative flex h-full flex-shrink-0 min-h-0 group px-1.5",
+        !isHidden && "flex-col",
       )}
       style={
         !isHidden
@@ -159,43 +173,75 @@ export const TasksColumn = ({
           : {}
       }
     >
-      <div
-        className="flex justify-end"
-        style={{
-          writingMode: "vertical-rl",
-          textOrientation: "mixed",
-          transform: "rotate(180deg)",
-        }}
-      >
-        <div className="mb-4 flex">
-          {onAddClick && (
-            <button
-              className="visible sm:invisible group-hover:visible group-focus-within:visible focus:visible cursor-pointer text-white mb-2"
-              onClick={onAddClick}
-              type="button"
-              title={addButtonLabel}
-              aria-label={addButtonLabel}
-            >
-              <PlusIcon className="rotate-180" />
-            </button>
-          )}
-          {actions}
+      {isHidden ? (
+        // A collapsed column is a narrow strip: the title set sideways, then
+        // the column actions. Empty columns always collapse, so the actions
+        // must live here too (rename, move, delete, add).
+        <div className="flex flex-col items-center gap-1 pt-1">
+          <button
+            type="button"
+            aria-expanded={false}
+            title="Expand column"
+            className={cn(
+              "flex flex-shrink-0 cursor-pointer justify-end gap-2 rounded-md px-1 py-2 text-content-tinted hover:bg-surface-elevated hover:text-content",
+              headerRingClassName,
+            )}
+            style={{
+              writingMode: "vertical-rl",
+              textOrientation: "mixed",
+              transform: "rotate(180deg)",
+            }}
+            onClick={onHideClick}
+          >
+            {header}
+          </button>
+          {pinnedActions}
+          <div
+            className={cn(
+              "flex flex-col items-center gap-0.5",
+              actionsVisibilityClassName,
+            )}
+          >
+            {onAddClick && (
+              <TasksColumnAction label={addButtonLabel} onClick={onAddClick}>
+                <PlusIcon />
+              </TasksColumnAction>
+            )}
+            {actions}
+          </div>
         </div>
-        <button
-          type="button"
-          className={cn(
-            "flex gap-3 justify-end flex-shrink-0 p-1 rounded-lg group focus:outline-none transition-all",
-            "group-focus-visible:ring-2 group-focus-visible:ring-accent",
-            {
-              "ring-2 ring-accent":
-                (isOver || isPlaceholderFocused) && isHidden,
-            },
-          )}
-          onClick={onHideClick}
-        >
-          {header}
-        </button>
-      </div>
+      ) : (
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 px-1">
+          <button
+            type="button"
+            aria-expanded={true}
+            title="Collapse column"
+            className={cn(
+              "flex min-w-32 max-w-full cursor-pointer items-baseline gap-2 rounded-md px-1.5 py-1 text-left hover:bg-surface-elevated",
+              headerRingClassName,
+            )}
+            onClick={onHideClick}
+          >
+            {header}
+          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <div
+              className={cn(
+                "flex items-center gap-0.5",
+                actionsVisibilityClassName,
+              )}
+            >
+              {actions}
+              {onAddClick && (
+                <TasksColumnAction label={addButtonLabel} onClick={onAddClick}>
+                  <PlusIcon />
+                </TasksColumnAction>
+              )}
+            </div>
+            {pinnedActions}
+          </div>
+        </div>
+      )}
       <div
         className={cn("w-full min-h-0 flex-1 overflow-y-auto", {
           hidden: isHidden,
@@ -203,7 +249,9 @@ export const TasksColumn = ({
         ref={scrollableRef}
         tabIndex={-1}
       >
-        <div className={cn("flex flex-col gap-4 w-full px-1")}>{children}</div>
+        <div className={cn("flex flex-col gap-2 w-full px-0.5 pb-4")}>
+          {children}
+        </div>
       </div>
       {onAddClick && (
         <div
@@ -229,3 +277,44 @@ export const TasksColumn = ({
     </div>
   );
 };
+
+/**
+ * Column title for boards: name, optional meta (a date) and open count.
+ * Works both in the open header and in the sideways collapsed strip.
+ */
+export const ColumnTitle = ({
+  children,
+  meta,
+  count,
+  isCurrent = false,
+}: {
+  children: React.ReactNode;
+  meta?: React.ReactNode;
+  count?: number;
+  isCurrent?: boolean;
+}) => (
+  <>
+    <span
+      className={cn(
+        "truncate whitespace-nowrap text-[14px] font-semibold",
+        isCurrent ? "text-accent-text" : "text-content",
+      )}
+    >
+      {children}
+    </span>
+    {meta != null && (
+      <span className="whitespace-nowrap text-[12px] text-content-tinted-2">
+        {meta}
+      </span>
+    )}
+    {count != null && count > 0 && (
+      // The count is visual only, so the button name stays the column title.
+      <span
+        aria-hidden
+        className="whitespace-nowrap text-[12px] tabular-nums text-content-tinted-2"
+      >
+        {count}
+      </span>
+    )}
+  </>
+);
