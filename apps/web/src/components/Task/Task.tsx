@@ -63,6 +63,7 @@ import {
   dailyListType,
   dailyEntryDateOfTask,
   deleteTasks,
+  discardBlankTask,
   getDMY,
   isTask,
   isTaskTemplate,
@@ -1199,6 +1200,21 @@ export const PreloadedTaskComp = ({
         textarea.value !== submittedTitle
       )
         return;
+
+      // Leaving a new task without a title removes it instead of keeping
+      // an untitled row. Tasks with notes or a checklist stay.
+      if (submittedTitle.trim() === "" && isTask(item)) {
+        const [upKey, downKey] = getDOMSiblings(focusableItemKey);
+        const wasDiscarded = await dispatch(discardBlankTask({ id: taskId }));
+        if (wasDiscarded) {
+          const focusStore = useFocusStore.getState();
+          focusStore.resetEdit();
+          if (downKey) focusStore.focusByKey(downKey);
+          else if (upKey) focusStore.focusByKey(upKey);
+          else focusStore.resetFocus();
+          return;
+        }
+      }
 
       useFocusStore.getState().resetEdit();
       textarea.blur();

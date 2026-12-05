@@ -14,6 +14,7 @@ import { uuidv7 } from "uuidv7";
 import { isEqual } from "es-toolkit";
 import { appById, appDeleteModel } from "./app";
 import {
+  hasChecklistItems,
   checklistItemCanDropOnParent,
   checklistItemHandleDropOnParent,
   copyItems,
@@ -289,6 +290,32 @@ export const deleteTasks = action({
     });
     yield* deleteRows(tasksTable, ids);
     yield* deleteDailyEntries({ ids });
+  },
+});
+
+/**
+ * Removes a task that holds nothing: no title, no notes and no checklist.
+ * The UI calls it when the user leaves a new task without typing, so
+ * "Add task" followed by Escape does not leave an untitled row behind.
+ * Returns true when the task was deleted.
+ */
+export const discardBlankTask = action({
+  name: "discardBlankTask",
+  args: { id: v.string() },
+  handler: function* discardBlankTask({
+    id,
+  }): Generator<unknown, boolean, unknown> {
+    const task = yield* taskById({ id });
+    if (!task) return false;
+    if (task.title.trim() !== "" || (task.content ?? "").trim() !== "") {
+      return false;
+    }
+    if (yield* hasChecklistItems({ parentType: taskType, parentId: id })) {
+      return false;
+    }
+
+    yield* deleteTasks({ ids: [id] });
+    return true;
   },
 });
 
