@@ -19,7 +19,9 @@ for (const deletion of ["KeyD", "Backspace", "menu"]) {
       await openSpace(page, space);
       await createTodayTask(page, "Restore deleted task");
       if (view === "all-tasks") {
-        await page.getByRole("link", { name: "Tasks", exact: true }).click();
+        await page
+          .getByRole("link", { name: "All tasks", exact: true })
+          .click();
       } else if (view === "project") {
         await page.getByRole("link", { name: /^Inbox(?:\s+\d+)?$/ }).click();
       }
@@ -64,7 +66,7 @@ for (const view of ["all-tasks", "project", "day"]) {
     await createTodayTask(page, "Keep this task");
     await createTodayTask(page, "Restore German keyboard deletion");
     if (view === "all-tasks") {
-      await page.getByRole("link", { name: "Tasks", exact: true }).click();
+      await page.getByRole("link", { name: "All tasks", exact: true }).click();
     } else if (view === "project") {
       await page.getByRole("link", { name: /^Inbox(?:\s+\d+)?$/ }).click();
     }
@@ -151,7 +153,7 @@ test("undoes and redoes same-day keyboard and drag reordering in Tasks", async (
   await openSpace(page, spaceName);
   await createTodayTask(page, "Bravo command task");
   await createTodayTask(page, "Alpha command task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
 
   const rows = page.locator(
     '[data-task-sort-view="all-tasks"] [data-focusable-key^="task^^"]',
@@ -193,8 +195,8 @@ test("opens Tasks and toggles the sidebar through the command palette", async ({
   await page.keyboard.press("Control+KeyK");
   const palette = page.getByRole("dialog");
   await expect(palette).toBeVisible();
-  await palette.getByRole("combobox").fill("Tasks");
-  await palette.getByRole("option", { name: "Tasks", exact: true }).click();
+  await palette.getByRole("combobox").fill("All tasks");
+  await palette.getByRole("option", { name: "All tasks", exact: true }).click();
   await expect(page).toHaveURL(/\/all-tasks$/);
   await expect(
     page.getByRole("heading", { name: "All tasks", exact: true }),

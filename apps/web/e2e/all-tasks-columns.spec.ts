@@ -55,7 +55,7 @@ test("syncs independent column filters to a fresh phone and back", async ({
   await createTodayTask(page, "Open task");
   const completed = await createTodayTask(page, "Finished task");
   await completed.getByRole("checkbox").first().click();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await addColumn(page, "Finished");
   const first = columns(page).first();
   const finished = page.getByRole("region", {
@@ -122,7 +122,7 @@ test("scopes duplicate task focus, insertion, details and delete undo to the sel
   await openSpace(page, space);
   await page.goto(page.url().replace(/\/dates\/[^/]+$/, "/dates/2026-10-08"));
   await createTodayTask(page, "Anchor task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await addColumn(page, "Selected");
   const first = columns(page).first();
   const selected = page.getByRole("region", {
@@ -177,7 +177,7 @@ test("renames, moves, collapses and deletes saved columns without deleting tasks
   await createSpace(page, space);
   await openSpace(page, space);
   await createTodayTask(page, "Keep original task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await addColumn(page, "Work");
   await addColumn(page, "Personal");
   const work = page.getByRole("region", { name: "Work column", exact: true });

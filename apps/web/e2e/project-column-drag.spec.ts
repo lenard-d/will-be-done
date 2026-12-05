@@ -113,7 +113,7 @@ test("rejects task moves between saved All tasks views", async ({ page }) => {
   await createProjectTask(page, "Bravo task");
   await openTaskActions(page, "Bravo task");
   await page.getByRole("menuitem", { name: /schedule today/i }).click();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await page.getByRole("button", { name: "Add column", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Column name", exact: true });
   await dialog.getByRole("textbox").fill("Second view");

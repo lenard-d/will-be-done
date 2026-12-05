@@ -49,7 +49,7 @@ test("combines state, project, column and planned day, and keeps filters per spa
   await projectSidebarLink(page, "Research").click();
   await createProjectTask(page, "Research unscheduled");
   await createProject(page, "Empty project");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(rows(page)).toHaveCount(3);
   await chooseFilter(page, "state", "To do");
   await expect(rows(page)).toHaveCount(2);
@@ -71,7 +71,7 @@ test("combines state, project, column and planned day, and keeps filters per spa
   await page.reload();
   await expect(rows(page)).toHaveText([/Research unscheduled/]);
   await projectSidebarLink(page, "Research").click();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(rows(page)).toHaveText([/Research unscheduled/]);
   await openTaskOptions(page);
   await page
@@ -93,7 +93,7 @@ test("combines state, project, column and planned day, and keeps filters per spa
   await createSpace(page, otherSpace);
   await openSpace(page, otherSpace);
   await createTodayTask(page, "Other space task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(rows(page)).toHaveText([/Other space task/]);
   await expect(page.getByRole("button", { name: /Reset filters/ })).toHaveCount(
     0,
@@ -111,7 +111,7 @@ test("filters an exact day and inclusive range while keeping new task editing vi
     await page.goto(page.url().replace(/\/dates\/[^/]+$/, `/dates/${date}`));
     await createTodayTask(page, `Scheduled ${date}`);
   }
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await openTaskOptions(page);
   await page.getByRole("button", { name: "Filter by planned day" }).click();
   await page.getByRole("button", { name: "Specific day", exact: true }).click();
@@ -163,7 +163,7 @@ test("keeps filter controls usable with the keyboard at 320 px", async ({
   await openSpace(page, space);
   await createTodayTask(page, "Mobile scheduled");
   await page.getByRole("button", { name: "Toggle Sidebar" }).last().click();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await rows(page).first().click();
   await openTaskOptions(page);
   await expect(
@@ -205,7 +205,7 @@ test("returns keyboard focus through nested filter and sort menus", async ({
   await createSpace(page, space);
   await openSpace(page, space);
   await createTodayTask(page, "Nested options task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   const options = page.getByRole("button", {
     name: "Filters and sorting",
     exact: true,
@@ -252,7 +252,7 @@ test("groups Blocked columns across projects and retains the selection", async (
     await dialog.getByRole("button", { name: "Confirm" }).click();
     await createProjectTask(page, `${project} blocked task`);
   }
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await openTaskOptions(page);
   await page.getByRole("button", { name: "Filter by column" }).click();
   await expect(page.getByRole("option")).toHaveText([

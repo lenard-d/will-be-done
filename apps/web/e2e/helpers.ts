@@ -36,7 +36,7 @@ export async function signupUser(
     page.getByRole("heading", { name: "Create your account" }),
   ).toBeVisible();
 
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Confirm password").fill(password);
   await page.getByRole("button", { name: /create account/i }).click();
@@ -59,7 +59,7 @@ export async function signInUser(
     page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
 
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: /^sign in$/i }).click();
 
@@ -169,16 +169,15 @@ export async function openTaskDetails(page: Page, title: string) {
     return { item, description };
   }
 
-  const isAlreadyOpen = await description
-    .waitFor({ state: "visible", timeout: 500 })
-    .then(() => true)
-    .catch(() => false);
-
-  if (!isAlreadyOpen) {
+  // The closed panel keeps its content mounted, so check its state, not
+  // whether the description field exists.
+  const panel = page.getByTestId("item-details-panel");
+  if ((await panel.getAttribute("aria-hidden")) === "true") {
     await page.keyboard.press("KeyV");
   }
 
-  await expect(page.getByText("Item Details")).toBeVisible();
+  await expect(panel).toHaveAttribute("aria-hidden", "false");
+  await expect(panel.getByRole("heading", { name: "Details" })).toBeVisible();
   await expect(description).toBeVisible();
 
   return { item, description };
