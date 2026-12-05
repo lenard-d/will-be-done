@@ -203,7 +203,6 @@ const ProjectTasksColumn = ({
             <TrashIcon />
           </TasksColumnAction>
           <TasksColumnAction
-            className="mb-6"
             label="Edit column name"
             onClick={() => {
               void (async () => {
