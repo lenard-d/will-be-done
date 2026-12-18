@@ -149,6 +149,28 @@ export async function openTaskActions(page: Page, title: string) {
   await expect(page.getByRole("menu")).toBeVisible();
 }
 
+/**
+ * The open task details in any layout. The closed side panel keeps its
+ * content mounted with aria-hidden, so it does not match.
+ */
+export function openDetailsPanel(page: Page): Locator {
+  return page.locator(
+    '[data-testid="item-details-panel"]:not([aria-hidden="true"])',
+  );
+}
+
+/** Picks where task details open, in the space settings. */
+export async function setDetailsLayout(
+  page: Page,
+  layout: "Side panel" | "Next to task" | "Center",
+) {
+  await page.getByRole("button", { name: "Space settings" }).click();
+  await page
+    .getByRole("combobox", { name: "Task details" })
+    .selectOption({ label: layout });
+  await page.getByRole("button", { name: "Close settings" }).click();
+}
+
 export async function openTaskDetails(page: Page, title: string) {
   const item = taskItem(page, title);
   await expect(item).toBeVisible();
@@ -169,14 +191,12 @@ export async function openTaskDetails(page: Page, title: string) {
     return { item, description };
   }
 
-  // The closed panel keeps its content mounted, so check its state, not
-  // whether the description field exists.
-  const panel = page.getByTestId("item-details-panel");
-  if ((await panel.getAttribute("aria-hidden")) === "true") {
+  const panel = openDetailsPanel(page);
+  if ((await panel.count()) === 0) {
     await page.keyboard.press("KeyV");
   }
 
-  await expect(panel).toHaveAttribute("aria-hidden", "false");
+  await expect(panel).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Details" })).toBeVisible();
   await expect(description).toBeVisible();
 

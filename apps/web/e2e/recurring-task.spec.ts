@@ -9,6 +9,7 @@ import {
   signupUser,
   templateItem,
   uniqueE2EName,
+  openDetailsPanel,
 } from "./helpers";
 
 test("converts a task into a recurring template and persists it", async ({
@@ -58,15 +59,15 @@ test("converts a task into a recurring template and persists it", async ({
 });
 
 async function openTemplateDetails(page: Page, title: string) {
-  const detailsPanel = page.getByTestId("item-details-panel");
+  const detailsPanel = openDetailsPanel(page);
 
   await templateItem(page, title).click();
 
-  if ((await detailsPanel.getAttribute("aria-hidden")) !== "false") {
+  if ((await detailsPanel.count()) === 0) {
     await page.keyboard.press("KeyV");
   }
 
-  await expect(detailsPanel).toHaveAttribute("aria-hidden", "false");
+  await expect(detailsPanel).toBeVisible();
   await expect(
     detailsPanel.getByRole("button", { name: "Convert to task" }),
   ).toBeVisible();

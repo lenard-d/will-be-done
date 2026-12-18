@@ -6,6 +6,7 @@ import {
   signInUser,
   signupUser,
   uniqueE2EName,
+  openDetailsPanel,
 } from "./helpers";
 
 const columns = (page: Page) => page.locator("[data-all-tasks-column]");
@@ -139,9 +140,7 @@ test("scopes duplicate task focus, insertion, details and delete undo to the sel
   await rows(selected).first().click();
   await page.keyboard.press("KeyV");
   await expect(
-    page
-      .getByTestId("item-details-panel")
-      .getByText("Anchor renamed", { exact: true }),
+    openDetailsPanel(page).getByText("Anchor renamed", { exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await selected

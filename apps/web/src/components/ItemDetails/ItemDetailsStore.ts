@@ -44,12 +44,16 @@ export const useItemDetailsLayout = create<{
 }>()(
   persist(
     (set) => ({
-      layout: "side",
+      layout: "anchored",
       setLayout: (layout) => set({ layout }),
     }),
     {
       name: "item-details-layout",
       storage: createJSONStorage(() => localStorage),
+      // Version 0 was a test build with a switch in the details header.
+      // Version 1 makes "Next to task" the default for everyone once.
+      version: 1,
+      migrate: () => ({ layout: "anchored" as const }),
     },
   ),
 );

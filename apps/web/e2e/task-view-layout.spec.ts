@@ -9,6 +9,7 @@ import {
   projectSidebarLink,
   signupUser,
   uniqueE2EName,
+  setDetailsLayout,
 } from "./helpers";
 
 test("keeps the All tasks sidebar toggle beside the title and adds columns from the end of the board", async ({
@@ -185,6 +186,7 @@ test("keeps task details at the top while the view and sidebar remain usable", a
   await signupUser(page);
   await createSpace(page, spaceName);
   await openSpace(page, spaceName);
+  await setDetailsLayout(page, "Side panel");
   const task = await createTodayTask(page, "Full height details");
   await task.click();
   await page.keyboard.press("KeyV");

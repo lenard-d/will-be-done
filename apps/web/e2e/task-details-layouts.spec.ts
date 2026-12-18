@@ -3,8 +3,11 @@ import { expect, test, type Locator } from "playwright/test";
 import {
   createSpace,
   createTodayTask,
+  openDetailsPanel,
   openSpace,
+  setDetailsLayout,
   signupUser,
+  taskItem,
   uniqueE2EName,
 } from "./helpers";
 
@@ -25,8 +28,7 @@ test("a double-click on the card opens details and on the title edits it", async
   const card = await createTodayTask(page, "Double-click task");
 
   await doubleClickCardBody(card);
-  const panel = page.getByTestId("item-details-panel");
-  await expect(panel).toHaveAttribute("aria-hidden", "false");
+  const panel = openDetailsPanel(page);
   await expect(panel).toContainText("Double-click task");
   await expect(card.getByLabel("Edit task title")).toHaveCount(0);
 
@@ -34,7 +36,7 @@ test("a double-click on the card opens details and on the title edits it", async
   await expect(card.getByLabel("Edit task title")).toBeFocused();
 });
 
-test("details can float next to the task or in the center", async ({
+test("details open next to the task by default, and settings change the layout", async ({
   page,
 }) => {
   const space = uniqueE2EName("Details layouts");
@@ -44,37 +46,37 @@ test("details can float next to the task or in the center", async ({
   const card = await createTodayTask(page, "Layout task");
 
   await doubleClickCardBody(card);
-  await page.getByRole("radio", { name: "Next to task" }).click();
   const floating = page.getByRole("dialog", { name: "Task details" });
   await expect(floating).toContainText("Layout task");
 
-  // The details open beside the task, so both stay in view.
+  // The details open beside, below or above the task, never over it.
   const cardBox = (await card.boundingBox())!;
   const floatingBox = (await floating.boundingBox())!;
-  const isBeside =
-    floatingBox.x >= cardBox.x + cardBox.width ||
-    floatingBox.x + floatingBox.width <= cardBox.x;
-  expect(isBeside).toBe(true);
+  const overlaps =
+    floatingBox.x < cardBox.x + cardBox.width &&
+    floatingBox.x + floatingBox.width > cardBox.x &&
+    floatingBox.y < cardBox.y + cardBox.height &&
+    floatingBox.y + floatingBox.height > cardBox.y;
+  expect(overlaps).toBe(false);
 
   await page.keyboard.press("Escape");
   await expect(floating).toHaveCount(0);
   await expect(card).toBeFocused();
 
+  await setDetailsLayout(page, "Center");
   await doubleClickCardBody(card);
-  await page.getByRole("radio", { name: "Center" }).click();
   await expect(floating).toContainText("Layout task");
   await floating.getByRole("button", { name: "Close details" }).click();
   await expect(floating).toHaveCount(0);
 
   // The choice is kept for the next visit.
   await page.reload();
-  await doubleClickCardBody(
-    page.locator("[data-focusable-key]", {
-      hasText: "Layout task",
-    }),
-  );
+  await doubleClickCardBody(taskItem(page, "Layout task"));
   await expect(floating).toBeVisible();
-  await floating.getByRole("radio", { name: "Side panel" }).click();
+  await floating.getByRole("button", { name: "Close details" }).click();
+
+  await setDetailsLayout(page, "Side panel");
+  await doubleClickCardBody(taskItem(page, "Layout task"));
   await expect(floating).toHaveCount(0);
   await expect(page.getByTestId("item-details-panel")).toHaveAttribute(
     "aria-hidden",

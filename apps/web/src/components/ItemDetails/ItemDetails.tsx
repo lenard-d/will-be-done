@@ -1,12 +1,5 @@
 import { useRef, useState, useCallback } from "react";
-import {
-  AppWindow,
-  ArrowLeft,
-  MessageSquareText,
-  PanelRight,
-  X,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import { useFocusStore, parseColumnKey } from "@/store/focusSlice.ts";
@@ -32,8 +25,6 @@ import {
   useItemDetailsOpen,
   useItemDetailsEditRequest,
   useItemDetailsLayout,
-  itemDetailsLayoutLabels,
-  type ItemDetailsLayout,
 } from "@/components/ItemDetails/ItemDetailsStore.ts";
 import { useIsMobile } from "@/hooks/use-mobile.ts";
 import {
@@ -274,49 +265,13 @@ export function ItemDetails() {
   );
 }
 
-const layoutIcons: Record<ItemDetailsLayout, LucideIcon> = {
-  side: PanelRight,
-  anchored: MessageSquareText,
-  center: AppWindow,
-};
-
-/** Details title, layout choice and, for floating layouts, a close button. */
+/** Details title and, for floating layouts, a close button. */
 function ItemDetailsHeader({ onClose }: { onClose?: () => void }) {
-  const layout = useItemDetailsLayout((s) => s.layout);
-  const setLayout = useItemDetailsLayout((s) => s.setLayout);
-
   return (
     <div className="sticky top-0 z-10 flex h-12 items-center gap-2 bg-surface-sidebar px-4">
       <h2 className="flex-1 text-[13px] font-medium text-content-tinted">
         Details
       </h2>
-      <div
-        role="radiogroup"
-        aria-label="Details layout"
-        className="flex items-center rounded-md ring-1 ring-ring"
-      >
-        {(Object.keys(layoutIcons) as ItemDetailsLayout[]).map((option) => {
-          const Icon = layoutIcons[option];
-          const isActive = option === layout;
-          return (
-            <button
-              key={option}
-              type="button"
-              role="radio"
-              aria-checked={isActive}
-              aria-label={itemDetailsLayoutLabels[option]}
-              title={itemDetailsLayoutLabels[option]}
-              onClick={() => setLayout(option)}
-              className={cn(
-                "flex size-6 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 transition-colors hover:text-content",
-                isActive && "bg-surface-raised text-content",
-              )}
-            >
-              <Icon className="size-3.5" aria-hidden />
-            </button>
-          );
-        })}
-      </div>
       {onClose && (
         <button
           type="button"

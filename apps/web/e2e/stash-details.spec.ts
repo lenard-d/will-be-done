@@ -9,6 +9,7 @@ import {
   stashPanel,
   stashTaskItem,
   uniqueE2EName,
+  openDetailsPanel,
 } from "./helpers";
 
 test("opens and edits the task behind a Stash entry", async ({ page }) => {
@@ -29,8 +30,8 @@ test("opens and edits the task behind a Stash entry", async ({ page }) => {
   await stashedTask.click();
   await expect(stashedTask).toBeFocused();
   await page.keyboard.press("KeyV");
-  const details = page.getByTestId("item-details-panel");
-  await expect(details).toHaveAttribute("aria-hidden", "false");
+  const details = openDetailsPanel(page);
+  await expect(details).toBeVisible();
   await expect(details.getByLabel("Edit task description")).toBeVisible();
   await expect(details).toContainText(title);
   await details.getByLabel("Edit task description").fill(description);
@@ -40,10 +41,15 @@ test("opens and edits the task behind a Stash entry", async ({ page }) => {
   const projectTask = projectTaskItem(page, title);
   await expect(projectTask).toBeVisible();
   await projectTask.click();
+  // A click outside the floating details, such as on Inbox, closes them.
+  await page.keyboard.press("KeyV");
   await expect(details.getByLabel("Edit task description")).toHaveValue(
     description,
   );
+  // The floating details may cover the Stash, so close them first.
+  await page.keyboard.press("Escape");
   await stashedTask.click();
+  await page.keyboard.press("KeyV");
   await expect(details.getByLabel("Edit task description")).toHaveValue(
     description,
   );
@@ -54,5 +60,5 @@ test("opens and edits the task behind a Stash entry", async ({ page }) => {
     description,
   );
   await page.keyboard.press("KeyV");
-  await expect(details).toHaveAttribute("aria-hidden", "true");
+  await expect(details).toHaveCount(0);
 });

@@ -9,6 +9,7 @@ import {
   projectTaskItem,
   signupUser,
   uniqueE2EName,
+  openDetailsPanel,
 } from "./helpers";
 
 test("creates projects and moves a task between them", async ({ page }) => {
@@ -41,8 +42,8 @@ test("creates projects and moves a task between them", async ({ page }) => {
   await projectTaskItem(page, taskTitle).click();
   await page.keyboard.press("KeyV");
 
-  const detailsPanel = page.getByTestId("item-details-panel");
-  await expect(detailsPanel).toHaveAttribute("aria-hidden", "false");
+  const detailsPanel = openDetailsPanel(page);
+  await expect(detailsPanel).toBeVisible();
   await expect(detailsPanel.getByText(sourceProject)).toBeVisible();
 
   await detailsPanel.getByRole("button", { name: "Move to project" }).click();

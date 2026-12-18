@@ -17,10 +17,17 @@ import {
   setDefaultTaskSortMode,
   useDefaultTaskSortMode,
 } from "@/components/TaskSorting/useTaskSorting";
+import {
+  itemDetailsLayoutLabels,
+  itemDetailsLayouts,
+  useItemDetailsLayout,
+} from "@/components/ItemDetails/ItemDetailsStore";
 
 export function GeneralSection() {
   const { spaceId } = Route.useParams();
   const defaultSortMode = useDefaultTaskSortMode();
+  const detailsLayout = useItemDetailsLayout((s) => s.layout);
+  const setDetailsLayout = useItemDetailsLayout((s) => s.setLayout);
   const devtoolsEnabled = useDevtoolsEnabled();
   const dbName = getDbName({ dbType: spaceDbType, dbId: spaceId });
   const persistentDriverKind = usePersistentDriverKind(dbName);
@@ -54,6 +61,33 @@ export function GeneralSection() {
           {taskSortModes.map((mode) => (
             <option key={mode} value={mode}>
               {taskSortLabels[mode]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-center justify-between gap-4 py-3">
+        <div>
+          <h3 className="text-[13px] font-semibold text-content">
+            Task details
+          </h3>
+          <p className="mt-1 text-xs text-content-tinted">
+            Where details open when you double-click a task or press V.
+          </p>
+        </div>
+        <select
+          aria-label="Task details"
+          value={detailsLayout}
+          onChange={(event) => {
+            const layout = itemDetailsLayouts.find(
+              (option) => option === event.target.value,
+            );
+            if (layout) setDetailsLayout(layout);
+          }}
+          className="rounded border border-content-tinted/20 bg-surface px-2 py-1 text-xs text-content"
+        >
+          {itemDetailsLayouts.map((layout) => (
+            <option key={layout} value={layout}>
+              {itemDetailsLayoutLabels[layout]}
             </option>
           ))}
         </select>

@@ -1,6 +1,12 @@
 import { expect, test } from "playwright/test";
 
-import { createSpace, openSpace, signupUser, uniqueE2EName } from "./helpers";
+import {
+  createSpace,
+  openDetailsPanel,
+  openSpace,
+  signupUser,
+  uniqueE2EName,
+} from "./helpers";
 
 const columnWithTitle = (page: import("playwright/test").Page, title: string) =>
   page.locator("[data-focus-column]").filter({
@@ -89,7 +95,7 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   const unassignedCard = habitCard(page, "Drink water");
   await unassignedCard.focus();
   await page.keyboard.press("KeyV");
-  const details = page.getByTestId("item-details-panel");
+  const details = openDetailsPanel(page);
   await expect(details).toBeVisible();
   await expect(details.getByRole("heading", { name: "Details" })).toBeVisible();
   const heatmap = details.getByLabel("Habit completion heatmap");
@@ -126,7 +132,7 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   const eveningCard = habitCard(page, "Drink water daily");
   await eveningCard.focus();
   await page.keyboard.press("KeyV");
-  await expect(details).toHaveAttribute("aria-hidden", "true");
+  await expect(details).toHaveCount(0);
 
   // A second habit must get its own empty heatmap, not the first habit's data.
   const eveningHeading = page
@@ -148,7 +154,7 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   ).toHaveCount(0);
   await secondCard.focus();
   await page.keyboard.press("KeyV");
-  await expect(details).toHaveAttribute("aria-hidden", "true");
+  await expect(details).toHaveCount(0);
 
   await page.waitForTimeout(500);
   await page.reload();

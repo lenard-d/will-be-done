@@ -53,6 +53,9 @@ export function AnchoredItemDetails({
         anchor.getBoundingClientRect(),
         { width: card.offsetWidth, height: card.offsetHeight },
         { width: window.innerWidth, height: window.innerHeight },
+        // Keep the app sidebar uncovered.
+        document.getElementById("main-content")?.getBoundingClientRect().left ??
+          0,
       ),
     );
   }, [focusKey]);
@@ -110,7 +113,8 @@ export function AnchoredItemDetails({
       className={cn(
         overlayCardClassName,
         "fixed z-[55] max-h-[calc(100dvh-16px)] w-[340px]",
-        !position && "invisible",
+        // Not "invisible": fields inside must take focus on the first render.
+        !position && "pointer-events-none opacity-0",
       )}
       style={position}
     >
