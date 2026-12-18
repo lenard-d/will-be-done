@@ -66,10 +66,10 @@
    * Neutral grey with a very small cool hue keeps text crisp without the old
    * blue cast. See REDESIGN.md.
    */
-  --color-surface: oklch(16.5% 0.004 270);
-  --color-surface-sidebar: oklch(14.5% 0.004 270);
+  --color-surface: oklch(16.5% 0.009 272);
+  --color-surface-sidebar: oklch(14.5% 0.009 272);
   --color-surface-elevated: oklch(100% 0 none / 0.035);
-  --color-surface-raised: oklch(21% 0.005 270);
+  --color-surface-raised: oklch(21% 0.01 272);
 
   /* Hairline borders. Visible enough to separate, quiet enough to recede. */
   --color-ring: oklch(100% 0 none / 0.07);
@@ -77,16 +77,16 @@
   --color-ring-focus: oklch(62% 0.17 260 / 0.6);
 
   /* Task rows */
-  --color-panel: oklch(20.5% 0.005 270);
-  --color-panel-tinted: oklch(19% 0.005 270);
-  --color-panel-tinted-opaque: oklch(19% 0.005 270);
-  --color-panel-hover: oklch(23% 0.006 270);
+  --color-panel: oklch(20.5% 0.01 272);
+  --color-panel-tinted: oklch(19% 0.01 272);
+  --color-panel-tinted-opaque: oklch(19% 0.01 272);
+  --color-panel-hover: oklch(23% 0.011 272);
 
   /* Done state: flatter and dimmer than todo rows */
-  --color-done-panel: oklch(17.5% 0.004 270);
-  --color-done-panel-tinted: oklch(17.5% 0.004 270);
-  --color-done-panel-selected: oklch(55% 0.006 270 / 1);
-  --color-done-content: oklch(58% 0.008 270);
+  --color-done-panel: oklch(17.5% 0.009 272);
+  --color-done-panel-tinted: oklch(17.5% 0.009 272);
+  --color-done-panel-selected: oklch(55% 0.011 272 / 1);
+  --color-done-content: oklch(58% 0.014 272);
   --color-done-ring: oklch(100% 0 none / 0.04);
 
   /* Focused (keyboard cursor) state: strong accent, never a faint grey */
@@ -97,7 +97,7 @@
   --color-panel-2: oklch(100% 0 none / 0.04);
 
   /* Inputs */
-  --color-input: oklch(13% 0.004 270);
+  --color-input: oklch(13% 0.009 272);
   --color-input-checked: oklch(60% 0.17 260);
   --color-input-bg: oklch(90% 0 none / 1);
 
@@ -106,19 +106,19 @@
   --color-accent: oklch(60% 0.17 260);
   --color-accent-hover: oklch(66% 0.15 258);
   --color-accent-text: oklch(74% 0.12 256);
-  --color-content: oklch(93% 0.004 270);
-  --color-content-tinted: oklch(72% 0.008 270);
-  --color-content-tinted-2: oklch(50% 0.008 270);
-  --color-subheader: oklch(72% 0.008 270);
+  --color-content: oklch(93% 0.009 272);
+  --color-content-tinted: oklch(72% 0.014 272);
+  --color-content-tinted-2: oklch(50% 0.014 272);
+  --color-subheader: oklch(72% 0.014 272);
   --color-notice: oklch(80% 0.14 75);
 
   /* Popover and calendar: solid raised surface */
-  --color-popover: oklch(21% 0.005 270);
-  --color-popover-calendar: oklch(21% 0.005 270);
-  --color-task-dropdown: oklch(21% 0.005 270);
-  --color-calendar-header: oklch(93% 0.004 270);
-  --color-calendar-weekday: oklch(62% 0.008 270);
-  --color-calendar-day: oklch(80% 0.006 270);
+  --color-popover: oklch(21% 0.01 272);
+  --color-popover-calendar: oklch(21% 0.01 272);
+  --color-task-dropdown: oklch(21% 0.01 272);
+  --color-calendar-header: oklch(93% 0.009 272);
+  --color-calendar-weekday: oklch(62% 0.014 272);
+  --color-calendar-day: oklch(80% 0.011 272);
   --color-calendar-border: oklch(100% 0 none / 0.08);
 
   /* Kept for components that still reference them; no longer drawn */
@@ -126,21 +126,21 @@
   --color-orb-indigo: transparent;
 
   /* Item details panel: the same neutral ladder as the rest of the app */
-  --color-task-panel: oklch(15.5% 0.004 270);
+  --color-task-panel: oklch(15.5% 0.009 272);
   --color-task-panel-ring: oklch(100% 0 none / 0.08);
   --color-task-panel-divider: oklch(100% 0 none / 0.07);
   --color-task-panel-hover: oklch(100% 0 none / 0.05);
 
   /* Dialog / modal */
-  --color-dialog-bg: oklch(19% 0.005 270);
-  --color-dialog-sidebar: oklch(16.5% 0.004 270);
+  --color-dialog-bg: oklch(19% 0.01 272);
+  --color-dialog-sidebar: oklch(16.5% 0.009 272);
   --color-dialog-border: oklch(100% 0 none / 0.08);
   --color-dialog-item-active: oklch(100% 0 none / 0.07);
 
   /* General input/border */
   --color-border: oklch(100% 0 none / 0.12);
 
-  --color-content-secondary: oklch(62% 0.008 270);
+  --color-content-secondary: oklch(62% 0.014 272);
 
   /* Task nature: a thin bar on the row edge, plus muted text tints */
   --color-nature-red: oklch(64% 0.17 22);
@@ -296,7 +296,7 @@
 }
 
 .dark {
-  --sidebar: oklch(14.5% 0.004 270);
+  --sidebar: oklch(14.5% 0.009 272);
   --sidebar-foreground: hsl(210 40% 98%);
   --sidebar-primary: hsl(217 91% 60%);
   --sidebar-primary-foreground: hsl(0 0% 100%);

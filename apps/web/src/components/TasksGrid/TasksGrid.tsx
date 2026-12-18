@@ -99,6 +99,7 @@ export const TasksColumn = ({
   actions,
   pinnedActions,
   canDrop,
+  isCurrent = false,
 }: {
   isHidden: boolean;
   onHideClick: () => void;
@@ -114,6 +115,8 @@ export const TasksColumn = ({
   /** Always visible, for controls that show state, such as filters. */
   pinnedActions?: React.ReactNode;
   canDrop?: (data: DndModelData) => boolean;
+  /** Marks today's column on the timeline with a light accent wash. */
+  isCurrent?: boolean;
 }) => {
   const columnRef = useRef<HTMLDivElement>(null);
   const scrollableRef = useRef<HTMLDivElement>(null);
@@ -159,8 +162,10 @@ export const TasksColumn = ({
       data-column-model-type={columnModelType}
       ref={columnRef}
       className={cn(
-        "relative flex h-full flex-shrink-0 min-h-0 group px-1.5",
+        "relative flex h-full flex-shrink-0 min-h-0 group rounded-xl px-1.5 transition-colors",
         !isHidden && "flex-col",
+        isCurrent && "bg-accent/[0.06]",
+        isOver && !isHidden && "bg-surface-elevated",
       )}
       style={
         !isHidden
