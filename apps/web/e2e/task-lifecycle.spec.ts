@@ -28,7 +28,7 @@ test("creates, edits, toggles, and deletes a task across Today and Inbox", async
   await expect(createdItem).toBeVisible();
   await expect(inboxWithOneTask).toBeVisible();
 
-  await createdItem.dblclick();
+  await createdItem.locator("[data-task-title]").dblclick();
   const titleInput = page.getByLabel("Edit task title");
   await titleInput.fill(editedTitle);
   await expect(titleInput).toHaveValue(editedTitle);

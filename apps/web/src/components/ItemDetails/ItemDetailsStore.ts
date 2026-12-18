@@ -23,6 +23,37 @@ export const useItemDetailsOpen = create<{
   ),
 );
 
+/**
+ * Where the details open:
+ * - side: a resizable panel at the right edge of the window.
+ * - anchored: a floating card next to the selected task.
+ * - center: a dialog in the middle of the window.
+ */
+export const itemDetailsLayouts = ["side", "anchored", "center"] as const;
+export type ItemDetailsLayout = (typeof itemDetailsLayouts)[number];
+
+export const itemDetailsLayoutLabels: Record<ItemDetailsLayout, string> = {
+  side: "Side panel",
+  anchored: "Next to task",
+  center: "Center",
+};
+
+export const useItemDetailsLayout = create<{
+  layout: ItemDetailsLayout;
+  setLayout: (layout: ItemDetailsLayout) => void;
+}>()(
+  persist(
+    (set) => ({
+      layout: "side",
+      setLayout: (layout) => set({ layout }),
+    }),
+    {
+      name: "item-details-layout",
+      storage: createJSONStorage(() => localStorage),
+    },
+  ),
+);
+
 export const useItemDetailsSize = create<{
   width: number;
   setWidth: (value: number) => void;

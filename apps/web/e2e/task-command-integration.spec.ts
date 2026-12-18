@@ -134,7 +134,7 @@ test("keeps text undo in the title editor separate from task undo", async ({
   await openSpace(page, space);
   const task = await createTodayTask(page, "Editor task");
   await task.getByRole("checkbox").first().click();
-  await task.dblclick();
+  await task.locator("[data-task-title]").dblclick();
   const editor = page.getByLabel("Edit task title");
   await expect(editor).toBeFocused();
   await editor.press("End");

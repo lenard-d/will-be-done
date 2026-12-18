@@ -28,7 +28,7 @@ test("allows local task writes while offline and keeps them after reconnect", as
   const offlineItem = await createTodayTask(page, initialTitle);
   await expect(offlineItem).toBeVisible();
 
-  await offlineItem.dblclick();
+  await offlineItem.locator("[data-task-title]").dblclick();
   await offlineItem.getByLabel("Edit task title").fill(editedTitle);
   await page.keyboard.press("Enter");
 

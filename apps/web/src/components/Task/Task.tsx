@@ -112,6 +112,7 @@ import {
 } from "@/components/ItemDetails/ItemDetailsStore.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory.ts";
+import { mobileMediaQuery } from "@/hooks/use-mobile.ts";
 import { useTaskSortContext } from "@/components/TaskSorting/TaskSortContext";
 import { reorderDailyEntry } from "@will-be-done/slices/space";
 
@@ -1305,7 +1306,14 @@ export const PreloadedTaskComp = ({
         onPointerUpCapture={restoreItemDrag}
         onPointerCancelCapture={restoreItemDrag}
         onDoubleClick={() => {
-          useFocusStore.getState().editByKey(focusableItemKey);
+          // Desktop: a double-click on the card opens the details, and a
+          // double-click on the title edits it. Phones open details from
+          // the task toolbar, so a double-tap keeps editing the title.
+          if (window.matchMedia(mobileMediaQuery).matches) {
+            useFocusStore.getState().editByKey(focusableItemKey);
+            return;
+          }
+          useItemDetailsOpen.getState().setOpen(true);
         }}
         ref={ref}
       >
@@ -1428,6 +1436,10 @@ export const PreloadedTaskComp = ({
               ) : (
                 <div
                   data-task-title
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    useFocusStore.getState().editByKey(focusableItemKey);
+                  }}
                   className={cn("min-h-5 cursor-default", {
                     "line-through": isTask(item) && item.state === "done",
                   })}

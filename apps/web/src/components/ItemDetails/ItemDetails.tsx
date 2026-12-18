@@ -1,5 +1,12 @@
 import { useRef, useState, useCallback } from "react";
-import { ArrowLeft } from "lucide-react";
+import {
+  AppWindow,
+  ArrowLeft,
+  MessageSquareText,
+  PanelRight,
+  X,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import { useFocusStore, parseColumnKey } from "@/store/focusSlice.ts";
@@ -24,7 +31,15 @@ import {
   useItemDetailsSize,
   useItemDetailsOpen,
   useItemDetailsEditRequest,
+  useItemDetailsLayout,
+  itemDetailsLayoutLabels,
+  type ItemDetailsLayout,
 } from "@/components/ItemDetails/ItemDetailsStore.ts";
+import { useIsMobile } from "@/hooks/use-mobile.ts";
+import {
+  AnchoredItemDetails,
+  CenteredItemDetails,
+} from "./ItemDetailsOverlay.tsx";
 
 export function ItemDetails() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -54,7 +69,19 @@ export function ItemDetails() {
 
   const width = useItemDetailsSize((s) => s.width);
   const setWidth = useItemDetailsSize((s) => s.setWidth);
-  const { isOpen: isPanelOpen, toggle } = useItemDetailsOpen();
+  const { isOpen: isPanelOpen, toggle, setOpen } = useItemDetailsOpen();
+  const layout = useItemDetailsLayout((s) => s.layout);
+  const isMobile = useIsMobile();
+  const isOverlay = layout !== "side";
+  // Focus may sit inside the floating details, so give it back to the task.
+  const closeOverlay = useCallback(() => {
+    setOpen(false);
+    const key = useFocusStore.getState().focusItemKey;
+    if (!key) return;
+    document
+      .querySelector<HTMLElement>(`[data-focusable-key="${CSS.escape(key)}"]`)
+      ?.focus();
+  }, [setOpen]);
   const {
     isEditingTitle,
     setIsEditingTitle,
@@ -65,6 +92,20 @@ export function ItemDetails() {
 
   // Escape closes panel (not while editing title)
   useGlobalListener("keydown", (e: KeyboardEvent) => {
+    // An open floating card closes first and keeps the task selected.
+    if (
+      e.key === "Escape" &&
+      isOverlay &&
+      isPanelOpen &&
+      isVisible &&
+      !isEditingAnyField &&
+      !e.defaultPrevented
+    ) {
+      e.preventDefault();
+      closeOverlay();
+      return;
+    }
+
     if (e.key === "Escape" && isVisible && !isEditingAnyField) {
       useFocusStore.getState().resetFocus();
       return;
@@ -97,6 +138,36 @@ export function ItemDetails() {
   );
 
   const hasItem = isVisible && !!itemId;
+
+  if (isOverlay) {
+    if (isMobile || !isPanelOpen || !hasItem || !itemId || !focusKey) {
+      return null;
+    }
+
+    const content = (
+      <>
+        <ItemDetailsHeader onClose={closeOverlay} />
+        <ItemDetailsBody
+          itemId={itemId}
+          isEditingTitle={isEditingTitle}
+          setIsEditingTitle={setIsEditingTitle}
+          isEditingDescription={isEditingDescription}
+          setIsEditingDescription={setIsEditingDescription}
+        />
+      </>
+    );
+
+    return layout === "anchored" ? (
+      <AnchoredItemDetails focusKey={focusKey} onClose={closeOverlay}>
+        {content}
+      </AnchoredItemDetails>
+    ) : (
+      <CenteredItemDetails onClose={closeOverlay}>
+        {content}
+      </CenteredItemDetails>
+    );
+  }
+
   const panelWidth = isPanelOpen ? width : 0;
   const widthTransitionClass = isResizing
     ? "transition-none"
@@ -184,12 +255,7 @@ export function ItemDetails() {
           )}
           style={{ width: `${width}px` }}
         >
-          {/* Header */}
-          <div className="flex h-12 items-center gap-2 px-4">
-            <h2 className="flex-1 text-[13px] font-medium text-content-tinted">
-              Details
-            </h2>
-          </div>
+          <ItemDetailsHeader />
 
           {hasItem && itemId ? (
             <ItemDetailsBody
@@ -204,6 +270,64 @@ export function ItemDetails() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+const layoutIcons: Record<ItemDetailsLayout, LucideIcon> = {
+  side: PanelRight,
+  anchored: MessageSquareText,
+  center: AppWindow,
+};
+
+/** Details title, layout choice and, for floating layouts, a close button. */
+function ItemDetailsHeader({ onClose }: { onClose?: () => void }) {
+  const layout = useItemDetailsLayout((s) => s.layout);
+  const setLayout = useItemDetailsLayout((s) => s.setLayout);
+
+  return (
+    <div className="sticky top-0 z-10 flex h-12 items-center gap-2 bg-surface-sidebar px-4">
+      <h2 className="flex-1 text-[13px] font-medium text-content-tinted">
+        Details
+      </h2>
+      <div
+        role="radiogroup"
+        aria-label="Details layout"
+        className="flex items-center rounded-md ring-1 ring-ring"
+      >
+        {(Object.keys(layoutIcons) as ItemDetailsLayout[]).map((option) => {
+          const Icon = layoutIcons[option];
+          const isActive = option === layout;
+          return (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              aria-label={itemDetailsLayoutLabels[option]}
+              title={itemDetailsLayoutLabels[option]}
+              onClick={() => setLayout(option)}
+              className={cn(
+                "flex size-6 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 transition-colors hover:text-content",
+                isActive && "bg-surface-raised text-content",
+              )}
+            >
+              <Icon className="size-3.5" aria-hidden />
+            </button>
+          );
+        })}
+      </div>
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close details"
+          title="Close details (Esc)"
+          className="-mr-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 transition-colors hover:bg-surface-raised hover:text-content"
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      )}
     </div>
   );
 }
