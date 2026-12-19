@@ -93,6 +93,8 @@ export async function openSpace(page: Page, spaceName: string) {
     .click();
 
   await expect(page).toHaveURL(/\/spaces\/[^/]+\/dates\/\d{4}-\d{2}-\d{2}$/);
+  // The first-sync screen shows at this URL too. Shortcuts work only after it.
+  await expect(page.getByRole("main")).toBeVisible();
 }
 
 export async function openToday(page: Page) {
