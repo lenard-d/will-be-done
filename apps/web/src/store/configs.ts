@@ -11,7 +11,6 @@ import {
   dailyListsTable,
   generateTasksFromTemplates,
   installProjectTaskStatsHooks,
-  installSearchQueueHooks,
   loadSpaceBackup,
   migrateProjectSectionTaskStats,
   migrateScheduledTodoTasks,
@@ -60,7 +59,6 @@ import { Database } from "./database";
 import { scheduleMaintenance } from "./maintenance";
 import { installUndo } from "./undo";
 import { installReadOnlyGuard, isSpaceReadOnly } from "./spaceAccess";
-import { startSearchIndexer } from "./searchIndexer";
 
 // Background upkeep is not the user's edit, so it stays out of undo history.
 // A viewer's copy is kept up to date by the members who can edit it.
@@ -79,16 +77,12 @@ const installSpaceHooks = (dbId: string) =>
   Effect.gen(function* () {
     const database = yield* Database;
     installProjectTaskStatsHooks(database.hyperDB);
-    installSearchQueueHooks(database.hyperDB);
     installReadOnlyGuard(database.hyperDB, dbId, registeredSpaceSyncableTables);
-    // Resident before the first write, so queueing never reads storage.
-    // Folders are few, so the sidebar tree never waits on storage for them. The
-    // deferred preload still reloads them with the other domain tables.
+    // Upstream also queues and indexes items for its search page. These views
+    // search loaded tasks directly, so the client skips that index work.
     yield* database.preload([
-      { table: searchQueueTable, scanIndex: "byIds" },
       { table: projectFoldersTable, scanIndex: "byIds" },
     ]);
-    yield* startSearchIndexer;
   });
 
 export const demoDbId = "e89b6c8f-1d6c-4bf4-9d27-478339773fc9";
