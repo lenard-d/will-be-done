@@ -14,8 +14,8 @@ describe("sync compatibility client helpers", () => {
     expect(isUnsupportedSyncVersionError(new Error("offline"))).toBe(false);
   });
 
-  it("isolates older cross-tab sync channels", () => {
-    expect(syncChannelName("changes", "client")).toBe("changes-v3-client");
-    expect(syncChannelName("election", "client")).toBe("election-v3-client");
+  it("includes the current version in cross-tab channels", () => {
+    expect(syncChannelName("changes", "client")).toBe("changes-v16-client");
+    expect(syncChannelName("election", "client")).toBe("election-v16-client");
   });
 });

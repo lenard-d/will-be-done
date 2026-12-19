@@ -129,6 +129,7 @@ function createDB() {
       {
         id: "done",
         type: "dailyEntry",
+        taskId: "done",
         dailyListId: "day",
         orderToken: "a0",
         createdAt: 0,
@@ -136,6 +137,7 @@ function createDB() {
       {
         id: "generated",
         type: "dailyEntry",
+        taskId: "generated",
         dailyListId: "day",
         orderToken: "a1",
         createdAt: 0,
@@ -144,7 +146,13 @@ function createDB() {
   );
   execSync(
     db.driver.insert(stashEntriesTable.tableName, [
-      { id: "stashed", type: "stashEntry", orderToken: "a0", createdAt: 0 },
+      {
+        id: "stashed",
+        type: "stashEntry",
+        taskId: "stashed",
+        orderToken: "a0",
+        createdAt: 0,
+      },
     ]),
   );
   return db;

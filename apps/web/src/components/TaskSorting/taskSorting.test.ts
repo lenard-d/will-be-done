@@ -30,6 +30,7 @@ function task({
       ? {
           id,
           type: "dailyEntry",
+          taskId: id,
           dailyListId: date,
           orderToken: dayOrder,
           createdAt: 0,
@@ -37,6 +38,7 @@ function task({
       : undefined,
     dateOfTask: date ? new Date(date) : undefined,
     lastScheduleTime: date ? new Date(date) : undefined,
+    scheduledTime: null,
     hasChecklist: false,
   };
 }

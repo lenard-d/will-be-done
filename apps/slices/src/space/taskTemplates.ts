@@ -8,14 +8,14 @@ import {
 import { action, selector } from "../builders";
 import { uuidv7 } from "uuidv7";
 import { RRule } from "rrule";
-import { appById } from "./app";
+import { appById, appCanDrop } from "./app";
 import {
   copyItems,
   deleteForParents,
   checklistItemCanDropOnParent,
   checklistItemHandleDropOnParent,
 } from "./checklistItems";
-import { createEntryInDailyList } from "./dailyEntries";
+import { createEntryInDailyList, dailyEntryByTaskId } from "./dailyEntries";
 import {
   createTaskAfterSectionItem,
   projectSectionItemSiblings,
@@ -28,8 +28,23 @@ import {
   updateTask,
 } from "./tasks";
 import { registerModelSlice } from "./maps";
-import { genUUIDV5 } from "../traits/";
-import { generateKeyPositionedBetween, getDMY } from "./utils";
+import { updateNote } from "./notes";
+import { syncItemRichText } from "./richTextItems";
+import {
+  copyItemAttachments,
+  moveItemAttachments,
+  deleteItemAttachmentLinks,
+  ensureInlineAttachmentLinks,
+  withAutoCoverAttachment,
+} from "./attachments";
+import { deleteItemComments, moveItemComments } from "./comments";
+import { createdByField, genUUIDV5, keepCreatedBy } from "../traits/";
+import {
+  assertValidTaskDuration,
+  assertValidTaskTime,
+  generateKeyPositionedBetween,
+  getDMY,
+} from "./utils";
 import {
   taskType,
   tasksTable,
@@ -41,6 +56,7 @@ import {
   isTaskTemplate,
   isTask,
   isDailyEntry,
+  isNote,
 } from "./tables";
 
 export const defaultTaskTemplate: TaskTemplate = {
@@ -88,8 +104,15 @@ const templateToTask = selector({
       lastToggledAt: epoch,
       nature: tmpl.nature,
       createdAt: epoch,
+      ...keepCreatedBy(tmpl),
       templateId: tmpl.id,
       templateDate: epoch,
+      ...(tmpl.durationMinutes == null
+        ? {}
+        : { durationMinutes: tmpl.durationMinutes }),
+      ...(tmpl.coverAttachmentId === undefined
+        ? {}
+        : { coverAttachmentId: tmpl.coverAttachmentId }),
     } satisfies Task;
   },
 });
@@ -124,6 +147,15 @@ type RecurrencePolicy = {
   occurrenceEpoch: (date: Date) => number;
 };
 
+// Daily-or-coarser epochs are abstract UTC wall-clock days; sub-daily epochs
+// are already real instants (see occurrenceEpoch), so only the former shift.
+function occurrenceDMY(template: TaskTemplate | undefined, epoch: number) {
+  const date = new Date(epoch);
+  return getDMY(
+    template && isDailyOrCoarser(template.repeatRule) ? fromUTC(date) : date,
+  );
+}
+
 /** Get the dtstart epoch for a template, falling back to createdAt for legacy templates */
 function getTemplateDtStart(template: TaskTemplate): number {
   return template.repeatRuleDtStart || template.createdAt;
@@ -133,13 +165,22 @@ function createRuleFromString(ruleString: string): RRule {
   return RRule.fromString(ruleString.trim());
 }
 
+export function isValidTaskTemplateRule(ruleString: string): boolean {
+  try {
+    createRuleFromString(ruleString);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function createRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   const options = RRule.parseString(ruleString.trim());
   return new RRule({ ...options, dtstart });
 }
 
 /** Returns true for DAILY, WEEKLY, MONTHLY, YEARLY frequencies */
-function isDailyOrCoarser(ruleString: string): boolean {
+export function isDailyOrCoarser(ruleString: string): boolean {
   const options = RRule.parseString(ruleString.trim());
   return options.freq !== undefined && options.freq <= RRule.DAILY;
 }
@@ -193,6 +234,19 @@ function buildRecurrencePolicy(template: TaskTemplate): RecurrencePolicy {
     }),
     occurrenceEpoch: (date: Date) => fromUTC(date).getTime(),
   };
+}
+
+function occurrenceEpochs(
+  rule: RRule,
+  range: RecurrenceRange,
+  policy: RecurrencePolicy,
+) {
+  // A timezone offset change can map two floating occurrences to one task ID.
+  return new Set(
+    rule
+      .between(range.from, range.to, policy.inclusiveBetween)
+      .map(policy.occurrenceEpoch),
+  );
 }
 
 // Selectors
@@ -284,9 +338,7 @@ export const taskTemplateNewTasksInRange = selector({
       const policy = buildRecurrencePolicy(template);
       const r = createRuleWithDtstart(template.repeatRule, policy.dtstart);
       const range = policy.canonicalizeRange(from, to);
-      const dates = r.between(range.from, range.to, policy.inclusiveBetween);
-      for (const date of dates) {
-        const epoch = policy.occurrenceEpoch(date);
+      for (const epoch of occurrenceEpochs(r, range, policy)) {
         const taskId = yield* genTaskId({
           taskTemplateId: template.id,
           epoch,
@@ -304,6 +356,61 @@ export const taskTemplateNewTasksInRange = selector({
     }
 
     return newTasks;
+  },
+});
+
+export type TaskTemplateOccurrence = {
+  // The id the generated Task will get.
+  id: string;
+  template: TaskTemplate;
+  date: string;
+  time: string | null;
+};
+
+// Occurrences in [fromDate, toDate] that generation has not created yet, i.e.
+// Tasks that will appear later. Mirrors generateTasksForTemplateIds: only
+// occurrences from the lastGeneratedAt checkpoint on are candidates.
+export const taskTemplateUpcomingOccurrences = selector({
+  name: "taskTemplateUpcomingOccurrences",
+  args: {
+    fromDate: v.number(),
+    toDate: v.number(),
+  },
+  handler: function* taskTemplateUpcomingOccurrences({ fromDate, toDate }) {
+    const templates = yield* allTaskTemplates({});
+    const candidates: TaskTemplateOccurrence[] = [];
+
+    for (const template of templates) {
+      const policy = buildRecurrencePolicy(template);
+      const r = createRuleWithDtstart(template.repeatRule, policy.dtstart);
+      const range = policy.canonicalizeRange(
+        new Date(fromDate),
+        new Date(toDate),
+      );
+      const checkpoint = policy.canonicalizeGenerationRange(
+        new Date(template.lastGeneratedAt),
+        new Date(toDate),
+      ).from;
+      const from = range.from > checkpoint ? range.from : checkpoint;
+      if (from > range.to) continue;
+
+      const time = isDailyOrCoarser(template.repeatRule) ? template.time : null;
+      for (const epoch of occurrenceEpochs(r, { from, to: range.to }, policy)) {
+        candidates.push({
+          id: yield* genTaskId({ taskTemplateId: template.id, epoch }),
+          template,
+          date: occurrenceDMY(template, epoch),
+          time: time ?? null,
+        });
+      }
+    }
+
+    if (candidates.length === 0) return candidates;
+    const existing = yield* selectFrom(tasksTable, "byId").where((q) =>
+      candidates.map((c) => q.eq("id", c.id)),
+    );
+    const existingIds = new Set(existing.map((task) => task.id));
+    return candidates.filter((c) => !existingIds.has(c.id));
   },
 });
 
@@ -332,10 +439,7 @@ export const newTasksToGenForTaskTemplate = selector({
       new Date(earliestFrom),
       to,
     );
-    const dates = r.between(range.from, range.to, policy.inclusiveBetween);
-
-    for (const date of dates) {
-      const epoch = policy.occurrenceEpoch(date);
+    for (const epoch of occurrenceEpochs(r, range, policy)) {
       const taskId = yield* genTaskId({
         taskTemplateId: template.id,
         epoch,
@@ -386,36 +490,15 @@ export const taskTemplateCanDrop = selector({
     dropId,
     dropModelType,
   }) {
-    const template = yield* taskTemplateById({ id: taskTemplateId });
-    if (!template) return false;
+    // App drops unwrap stash entries before calling the item handler.
+    if (dropModelType === "stashEntry") return false;
 
-    const model = yield* appById({
-      id: dropId,
-      modelType: dropModelType,
+    return yield* appCanDrop({
+      id: taskTemplateId,
+      modelType: taskTemplateType,
+      dropId,
+      dropModelType,
     });
-    if (!model) return false;
-
-    if (isTask(model)) {
-      return model.state === "todo";
-    }
-
-    if (isDailyEntry(model)) {
-      const droppedTask = yield* taskById({ id: model.id });
-      return droppedTask !== undefined && droppedTask.state === "todo";
-    }
-
-    if (
-      yield* checklistItemCanDropOnParent({
-        parentId: taskTemplateId,
-        parentType: taskTemplateType,
-        dropId,
-        dropModelType,
-      })
-    ) {
-      return true;
-    }
-
-    return isTaskTemplate(model);
   },
 });
 
@@ -431,8 +514,10 @@ export const createTaskTemplate = action({
   },
   handler: function* createTaskTemplate({ now, template }) {
     const id = template.id || uuidv7();
+    assertValidTaskTime(template.time);
+    assertValidTaskDuration(template.durationMinutes);
 
-    const newTemplate: TaskTemplate = {
+    const newTemplate: TaskTemplate = yield* withAutoCoverAttachment({
       type: taskTemplateType,
       id,
       title: "New template",
@@ -440,10 +525,12 @@ export const createTaskTemplate = action({
       repeatRuleDtStart: now,
       createdAt: now,
       lastGeneratedAt: now,
+      ...(yield* createdByField()),
       ...template,
-    };
+    });
 
     yield* insert(taskTemplatesTable, [newTemplate]);
+    yield* ensureInlineAttachmentLinks(taskTemplateType, id, newTemplate);
     return newTemplate;
   },
 });
@@ -457,9 +544,23 @@ export const updateTemplate = action({
   handler: function* updateTemplate({ id, template }) {
     const templateInState = yield* taskTemplateById({ id });
     if (!templateInState) throw new Error("Template not found");
+    assertValidTaskTime(template.time);
+    assertValidTaskDuration(template.durationMinutes);
 
-    const updatedTemplate = { ...templateInState, ...template };
+    const updatedTemplate = yield* withAutoCoverAttachment(
+      syncItemRichText(templateInState, {
+        ...templateInState,
+        ...template,
+      }),
+      templateInState,
+    );
     yield* upsert(taskTemplatesTable, [updatedTemplate]);
+    yield* ensureInlineAttachmentLinks(
+      taskTemplateType,
+      id,
+      updatedTemplate,
+      templateInState,
+    );
     return updatedTemplate;
   },
 });
@@ -483,6 +584,8 @@ export const deleteTemplates = action({
       parentType: taskTemplateType,
     });
     yield* deleteRows(taskTemplatesTable, taskTemplateIds);
+    yield* deleteItemAttachmentLinks(taskTemplateType, taskTemplateIds);
+    yield* deleteItemComments(taskTemplateType, taskTemplateIds);
   },
 });
 
@@ -492,33 +595,62 @@ export const createTaskTemplateFromTask = action({
     task: tasksTable.v(),
     data: v.partial(taskTemplatesTable.v()),
     now: v.number(),
+    id: v.optional(v.string()),
   },
-  handler: function* createTaskTemplateFromTask({ task, data, now }) {
-    const newId = uuidv7();
+  handler: function* createTaskTemplateFromTask({
+    task,
+    data,
+    now,
+    id: newId = uuidv7(),
+  }) {
+    if (newId === task.id) throw new Error("Conversion needs a new ID");
+    // Read before deleteTasks removes the task's DailyEntry.
+    const entryTime = (yield* dailyEntryByTaskId({ taskId: task.id }))?.time;
     yield* copyItems({
       fromParentId: task.id,
       fromParentType: taskType,
       toParentId: newId,
       toParentType: taskTemplateType,
     });
+    yield* moveItemAttachments(
+      { parentType: taskType, parentId: task.id },
+      { parentType: taskTemplateType, parentId: newId },
+    );
+    yield* moveItemComments(
+      { parentType: taskType, parentId: task.id },
+      { parentType: taskTemplateType, parentId: newId },
+    );
     yield* deleteTasks({ ids: [task.id] });
 
     const template: TaskTemplate = {
-      id: newId,
       type: taskTemplateType,
       title: task.title,
-      content: task.content,
+      ...(task.content === undefined ? {} : { content: task.content }),
       orderToken: task.orderToken,
       createdAt: task.createdAt,
+      ...keepCreatedBy(task),
       repeatRule: defaultRule,
       repeatRuleDtStart: now,
       lastGeneratedAt: now,
       projectSectionId: task.projectSectionId,
+      ...(entryTime == null ? {} : { time: entryTime }),
+      ...(task.durationMinutes == null
+        ? {}
+        : { durationMinutes: task.durationMinutes }),
+      ...(task.coverAttachmentId === undefined
+        ? {}
+        : { coverAttachmentId: task.coverAttachmentId }),
       ...data,
+      id: newId,
     };
+    assertValidTaskTime(template.time);
+    assertValidTaskDuration(template.durationMinutes);
 
     yield* insert(taskTemplatesTable, [template]);
-    yield* generateTasksFromTemplates({ toDate: now });
+    yield* generateTasksForTemplateIds({
+      templateIds: [template.id],
+      toDate: now,
+    });
     return template;
   },
 });
@@ -577,8 +709,16 @@ export const taskTemplateHandleDrop = action({
           orderToken,
         },
       });
+    } else if (isNote(dropItem)) {
+      yield* updateNote({
+        id: dropItem.id,
+        note: {
+          projectSectionId: template.projectSectionId,
+          orderToken,
+        },
+      });
     } else if (isDailyEntry(dropItem)) {
-      const droppedTask = yield* taskById({ id: dropItem.id });
+      const droppedTask = yield* taskById({ id: dropItem.taskId });
       if (droppedTask) {
         yield* updateTask({
           id: droppedTask.id,
@@ -607,27 +747,37 @@ export const taskTemplateHandleDrop = action({
   },
 });
 
-export const generateTasksFromTemplates = action({
-  name: "generateTasksFromTemplates",
-  args: {
-    toDate: v.number(),
-  },
-  handler: function* generateTasksFromTemplates({ toDate }) {
-    const newTasks = yield* newTasksToGenForTaskTemplates({
+function* generateTasksForTemplateIds({
+  templateIds,
+  toDate,
+}: {
+  templateIds: string[];
+  toDate: number;
+}) {
+  let generatedCount = 0;
+
+  for (const templateId of templateIds) {
+    const template = yield* taskTemplateById({ id: templateId });
+    if (!template) continue;
+    const newTasks = yield* newTasksToGenForTaskTemplate({
+      templateId,
       toDate,
     });
+    // Sub-daily rules carry their own time in each occurrence.
+    const time = isDailyOrCoarser(template.repeatRule) ? template.time : null;
 
     for (const task of newTasks) {
       if (task.templateId === null) {
         throw new Error("TemplateId is null");
       }
 
-      // Create task item after the template item in the project section
+      yield* copyItemAttachments(
+        { parentType: taskTemplateType, parentId: task.templateId },
+        { parentType: taskType, parentId: task.id },
+      );
       yield* createTaskAfterSectionItem({
         itemId: task.templateId,
-        taskParams: {
-          ...task,
-        },
+        taskParams: { ...task },
       });
       yield* copyItems({
         fromParentId: task.templateId,
@@ -635,25 +785,45 @@ export const generateTasksFromTemplates = action({
         toParentId: task.id,
         toParentType: taskType,
       });
-
-      // Create entry at top of daily list for the task's date
-      const localDate = fromUTC(new Date(task.createdAt));
-      const dmy = getDMY(localDate);
       yield* createEntryInDailyList({
         taskId: task.id,
-        date: dmy,
+        date: occurrenceDMY(template, task.createdAt),
+        time,
       });
+      generatedCount += 1;
     }
 
-    const templateIdsToUpdate = new Set(
-      newTasks.filter((t) => t.templateId !== null).map((t) => t.templateId!),
-    );
-    for (const templateId of templateIdsToUpdate) {
+    // lastGeneratedAt is a generation checkpoint, not the last occurrence. It
+    // syncs to every device, so it moves only when tasks are generated;
+    // MAX_GENERATION_WINDOW_MS bounds the scan of an idle template.
+    if (newTasks.length > 0) {
       yield* updateTemplate({
         id: templateId,
         template: { lastGeneratedAt: toDate },
       });
     }
+  }
+
+  return generatedCount;
+}
+
+export const generateTasksFromTemplates = action({
+  name: "generateTasksFromTemplates",
+  args: { toDate: v.number() },
+  handler: function* generateTasksFromTemplates({ toDate }) {
+    const templateIds = yield* taskTemplateIds({});
+    return yield* generateTasksForTemplateIds({ templateIds, toDate });
+  },
+});
+
+export const generateTasksForTemplate = action({
+  name: "generateTasksForTemplate",
+  args: { templateId: v.string(), toDate: v.number() },
+  handler: function* generateTasksForTemplate({ templateId, toDate }) {
+    return yield* generateTasksForTemplateIds({
+      templateIds: [templateId],
+      toDate,
+    });
   },
 });
 

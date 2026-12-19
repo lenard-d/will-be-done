@@ -43,6 +43,7 @@ function task({
     dailyList: date ? { ...defaultDailyList, date } : undefined,
     dateOfTask: undefined,
     lastScheduleTime: new Date("2026-10-08T12:00:00"),
+    scheduledTime: null,
     hasChecklist: false,
   };
 }

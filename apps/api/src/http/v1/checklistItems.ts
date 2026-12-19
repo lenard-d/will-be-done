@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { authenticateBearerToken } from "../../services/authentication";
+import { authenticateRequest } from "../../services/authentication";
 import {
   createChecklistItem,
   deleteChecklistItem,
@@ -21,8 +21,15 @@ import {
   TaskTemplateChecklistParamsSchema,
   UpdateChecklistItemBodySchema,
 } from "../schemas";
+import { noopBackendAnalytics, type BackendAnalytics } from "../../analytics";
 
-export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
+interface ChecklistItemRoutesOptions {
+  analytics?: BackendAnalytics;
+}
+
+export const checklistItemRoutes: FastifyPluginAsyncZod<
+  ChecklistItemRoutesOptions
+> = async (server, { analytics = noopBackendAnalytics }) => {
   server.get(
     "/spaces/:spaceId/tasks/:taskId/checklist-items",
     {
@@ -43,10 +50,10 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const checklistItems = listChecklistItems({
+        const checklistItems = await listChecklistItems({
           spaceId: request.params.spaceId,
           userId: user.id,
           parentType: "task",
@@ -86,10 +93,10 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const checklistItem = createChecklistItem({
+        const checklistItem = await createChecklistItem({
           spaceId: request.params.spaceId,
           userId: user.id,
           parentType: "task",
@@ -128,10 +135,10 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const checklistItems = listChecklistItems({
+        const checklistItems = await listChecklistItems({
           spaceId: request.params.spaceId,
           userId: user.id,
           parentType: "template",
@@ -171,10 +178,10 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const checklistItem = createChecklistItem({
+        const checklistItem = await createChecklistItem({
           spaceId: request.params.spaceId,
           userId: user.id,
           parentType: "template",
@@ -213,10 +220,10 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const checklistItem = getChecklistItem({
+        const checklistItem = await getChecklistItem({
           spaceId: request.params.spaceId,
           userId: user.id,
           checklistItemId: request.params.checklistItemId,
@@ -254,15 +261,30 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const checklistItem = updateChecklistItem({
+        const previous = await getChecklistItem({
+          spaceId: request.params.spaceId,
+          userId: user.id,
+          checklistItemId: request.params.checklistItemId,
+        });
+        const checklistItem = await updateChecklistItem({
           spaceId: request.params.spaceId,
           userId: user.id,
           checklistItemId: request.params.checklistItemId,
           updates: request.body,
         });
+        if (previous.state === "todo" && checklistItem.state === "done") {
+          analytics.capture({
+            name: "checklist_item_completed",
+            distinctId: user.id,
+            properties: {
+              completion_method: "api",
+              parent_type: checklistItem.parentType,
+            },
+          });
+        }
         return reply.code(200).send({ checklistItem });
       } catch (error) {
         return handleError(
@@ -295,10 +317,10 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        deleteChecklistItem({
+        await deleteChecklistItem({
           spaceId: request.params.spaceId,
           userId: user.id,
           checklistItemId: request.params.checklistItemId,
@@ -337,10 +359,10 @@ export const checklistItemRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const checklistItem = moveChecklistItem({
+        const checklistItem = await moveChecklistItem({
           spaceId: request.params.spaceId,
           userId: user.id,
           checklistItemId: request.params.checklistItemId,

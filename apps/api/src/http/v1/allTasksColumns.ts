@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { normalizeTaskFiltersJson } from "@will-be-done/slices/space";
-import { authenticateBearerToken } from "../../services/authentication";
+import { authenticateRequest } from "../../services/authentication";
 import {
   listAllTasksColumns,
   createAllTasksColumn,
@@ -58,11 +58,14 @@ export const allTasksColumnRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
         return reply.send({
-          columns: listAllTasksColumns({ ...request.params, userId: user.id }),
+          columns: await listAllTasksColumns({
+            ...request.params,
+            userId: user.id,
+          }),
         });
       } catch (error) {
         return sendError(
@@ -94,11 +97,11 @@ export const allTasksColumnRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
         return reply.code(201).send({
-          column: createAllTasksColumn({
+          column: await createAllTasksColumn({
             ...request.params,
             ...request.body,
             userId: user.id,
@@ -137,11 +140,11 @@ export const allTasksColumnRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
         return reply.send({
-          column: updateAllTasksColumn({
+          column: await updateAllTasksColumn({
             ...request.params,
             ...request.body,
             userId: user.id,
@@ -171,11 +174,11 @@ export const allTasksColumnRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
         return reply.send({
-          column: moveAllTasksColumn({
+          column: await moveAllTasksColumn({
             ...request.params,
             ...request.body,
             userId: user.id,
@@ -204,10 +207,10 @@ export const allTasksColumnRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        deleteAllTasksColumn({ ...request.params, userId: user.id });
+        await deleteAllTasksColumn({ ...request.params, userId: user.id });
         return reply.code(204).send(null);
       } catch (error) {
         return sendError(

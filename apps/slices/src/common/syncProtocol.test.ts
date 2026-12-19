@@ -6,24 +6,34 @@ import {
 } from "./syncProtocol";
 
 describe("sync protocol version", () => {
-  it("accepts version 3", () => {
-    expect(isSupportedSyncVersion(3)).toBe(true);
+  it("accepts only version 16", () => {
+    expect(isSupportedSyncVersion(16)).toBe(true);
+    expect(isSupportedSyncVersion(15)).toBe(false);
+    expect(isSupportedSyncVersion(14)).toBe(false);
+    expect(isSupportedSyncVersion(13)).toBe(false);
+    expect(isSupportedSyncVersion(12)).toBe(false);
+    expect(isSupportedSyncVersion(11)).toBe(false);
+    expect(isSupportedSyncVersion(10)).toBe(false);
+    expect(isSupportedSyncVersion(9)).toBe(false);
+    expect(isSupportedSyncVersion(8)).toBe(false);
+    expect(isSupportedSyncVersion(7)).toBe(false);
+    expect(isSupportedSyncVersion(6)).toBe(false);
+    expect(isSupportedSyncVersion(5)).toBe(false);
+    expect(isSupportedSyncVersion(4)).toBe(false);
+    expect(isSupportedSyncVersion(undefined)).toBe(false);
+    expect(isSupportedSyncVersion(0)).toBe(false);
+    expect(isSupportedSyncVersion(1)).toBe(false);
+    expect(isSupportedSyncVersion(2)).toBe(false);
+    expect(isSupportedSyncVersion(3)).toBe(false);
   });
-
-  it.each([undefined, 0, 1, 2, 4, 3.1])(
-    "rejects unsupported version %s",
-    (version) => {
-      expect(isSupportedSyncVersion(version)).toBe(false);
-    },
-  );
 
   it("provides machine-readable compatibility data", () => {
     const error = new UnsupportedSyncVersionError(null);
     expect(error.data).toEqual({
       code: SYNC_VERSION_UNSUPPORTED,
       received: null,
-      minimum: 3,
-      maximum: 3,
+      minimum: 16,
+      maximum: 16,
     });
   });
 });

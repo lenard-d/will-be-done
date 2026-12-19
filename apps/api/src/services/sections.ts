@@ -1,4 +1,4 @@
-import { selectSync, syncDispatch } from "@will-be-done/hyperdb";
+import { asyncDispatch, selectAsync } from "@will-be-done/hyperdb";
 import {
   createProjectSection as createProjectSectionAction,
   deleteProjectSections,
@@ -19,6 +19,8 @@ export interface PublicProjectSection {
   id: string;
   projectId: string;
   title: string;
+  createdBy: string | null;
+  createdByAgent: string | null;
   createdAt: number;
 }
 
@@ -26,12 +28,24 @@ function toPublicProjectSection({
   id,
   projectId,
   title,
+  createdBy,
+  createdByAgent,
   createdAt,
-}: PublicProjectSection): PublicProjectSection {
-  return { id, projectId, title, createdAt };
+}: Omit<PublicProjectSection, "createdBy" | "createdByAgent"> & {
+  createdBy?: string;
+  createdByAgent?: string;
+}): PublicProjectSection {
+  return {
+    id,
+    projectId,
+    title,
+    createdBy: createdBy ?? null,
+    createdByAgent: createdByAgent ?? null,
+    createdAt,
+  };
 }
 
-export function listProjectSections({
+export async function listProjectSections({
   spaceId,
   projectId,
   userId,
@@ -39,21 +53,41 @@ export function listProjectSections({
   spaceId: string;
   projectId: string;
   userId: string;
-}): PublicProjectSection[] {
-  const db = getSpaceDatabase(spaceId, userId);
-  const project = selectSync(db, {
+}): Promise<PublicProjectSection[]> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const project = await selectAsync(db, {
     selector: projectById,
     args: { id: projectId },
   });
   if (!project) throw new ResourceNotFoundError("Project");
 
-  return selectSync(db, {
-    selector: projectSectionsByProjectId,
-    args: { projectId },
-  }).map(toPublicProjectSection);
+  return (
+    await selectAsync(db, {
+      selector: projectSectionsByProjectId,
+      args: { projectId },
+    })
+  ).map(toPublicProjectSection);
 }
 
-export function createProjectSection({
+export async function getProjectSection({
+  spaceId,
+  sectionId,
+  userId,
+}: {
+  spaceId: string;
+  sectionId: string;
+  userId: string;
+}): Promise<PublicProjectSection> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const section = await selectAsync(db, {
+    selector: projectSectionById,
+    args: { id: sectionId },
+  });
+  if (!section) throw new ResourceNotFoundError("Project section");
+  return toPublicProjectSection(section);
+}
+
+export async function createProjectSection({
   spaceId,
   projectId,
   userId,
@@ -65,9 +99,9 @@ export function createProjectSection({
   userId: string;
   title: string;
   placement?: Placement;
-}): PublicProjectSection {
-  const db = getSpaceDatabase(spaceId, userId);
-  const project = selectSync(db, {
+}): Promise<PublicProjectSection> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const project = await selectAsync(db, {
     selector: projectById,
     args: { id: projectId },
   });
@@ -78,13 +112,13 @@ export function createProjectSection({
 
   const sections =
     placement.kind === "before" || placement.kind === "after"
-      ? selectSync(db, {
+      ? await selectAsync(db, {
           selector: projectSectionsByProjectId,
           args: { projectId },
         })
       : [];
   return toPublicProjectSection(
-    syncDispatch(
+    await asyncDispatch(
       db,
       createProjectSectionAction({
         sectionDraft: { projectId, title },
@@ -94,7 +128,7 @@ export function createProjectSection({
   );
 }
 
-export function updateProjectSection({
+export async function updateProjectSection({
   spaceId,
   sectionId,
   userId,
@@ -104,15 +138,15 @@ export function updateProjectSection({
   sectionId: string;
   userId: string;
   updates: { title?: string };
-}): PublicProjectSection {
-  const db = getSpaceDatabase(spaceId, userId);
-  const current = selectSync(db, {
+}): Promise<PublicProjectSection> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const current = await selectAsync(db, {
     selector: projectSectionById,
     args: { id: sectionId },
   });
   if (!current) throw new ResourceNotFoundError("Project section");
 
-  syncDispatch(
+  await asyncDispatch(
     db,
     updateProjectSectionAction({
       projectSectionId: sectionId,
@@ -122,7 +156,7 @@ export function updateProjectSection({
     }),
   );
 
-  const updated = selectSync(db, {
+  const updated = await selectAsync(db, {
     selector: projectSectionById,
     args: { id: sectionId },
   });
@@ -130,7 +164,7 @@ export function updateProjectSection({
   return toPublicProjectSection(updated);
 }
 
-export function moveProjectSection({
+export async function moveProjectSection({
   spaceId,
   sectionId,
   userId,
@@ -142,21 +176,21 @@ export function moveProjectSection({
   userId: string;
   projectId: string;
   placement: Placement;
-}): PublicProjectSection {
-  const db = getSpaceDatabase(spaceId, userId);
-  const current = selectSync(db, {
+}): Promise<PublicProjectSection> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const current = await selectAsync(db, {
     selector: projectSectionById,
     args: { id: sectionId },
   });
   if (!current) throw new ResourceNotFoundError("Project section");
-  const currentProject = selectSync(db, {
+  const currentProject = await selectAsync(db, {
     selector: projectById,
     args: { id: current.projectId },
   });
   if (currentProject?.isInbox) {
     throw new ConflictError("Inbox section cannot be moved");
   }
-  const destinationProject = selectSync(db, {
+  const destinationProject = await selectAsync(db, {
     selector: projectById,
     args: { id: projectId },
   });
@@ -165,11 +199,13 @@ export function moveProjectSection({
     throw new ConflictError("Inbox project cannot contain project sections");
   }
 
-  const sections = selectSync(db, {
-    selector: projectSectionsByProjectId,
-    args: { projectId },
-  }).filter((section) => section.id !== sectionId);
-  syncDispatch(
+  const sections = (
+    await selectAsync(db, {
+      selector: projectSectionsByProjectId,
+      args: { projectId },
+    })
+  ).filter((section) => section.id !== sectionId);
+  await asyncDispatch(
     db,
     updateProjectSectionAction({
       projectSectionId: sectionId,
@@ -179,7 +215,7 @@ export function moveProjectSection({
       },
     }),
   );
-  const updated = selectSync(db, {
+  const updated = await selectAsync(db, {
     selector: projectSectionById,
     args: { id: sectionId },
   });
@@ -187,7 +223,7 @@ export function moveProjectSection({
   return toPublicProjectSection(updated);
 }
 
-export function deleteProjectSection({
+export async function deleteProjectSection({
   spaceId,
   sectionId,
   userId,
@@ -195,19 +231,19 @@ export function deleteProjectSection({
   spaceId: string;
   sectionId: string;
   userId: string;
-}): void {
-  const db = getSpaceDatabase(spaceId, userId);
-  const section = selectSync(db, {
+}): Promise<void> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const section = await selectAsync(db, {
     selector: projectSectionById,
     args: { id: sectionId },
   });
   if (!section) throw new ResourceNotFoundError("Project section");
-  const project = selectSync(db, {
+  const project = await selectAsync(db, {
     selector: projectById,
     args: { id: section.projectId },
   });
   if (project?.isInbox) {
     throw new ConflictError("Inbox section cannot be deleted");
   }
-  syncDispatch(db, deleteProjectSections({ ids: [sectionId] }));
+  await asyncDispatch(db, deleteProjectSections({ ids: [sectionId] }));
 }

@@ -4,28 +4,14 @@ import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import { dbIdTrait } from "../traits";
 import { createItem as createChecklistItem } from "./checklistItems";
 import { defaultTask, discardBlankTask, taskExists } from "./tasks";
-import {
-  checklistItemsTable,
-  dailyEntriesTable,
-  dailyListsTable,
-  stashEntriesTable,
-  tasksTable,
-  type Task,
-} from "./tables";
+import { registeredSpaceSyncableTables } from "./syncMap";
+import { tasksTable, type Task } from "./tables";
 
 function createDB(task: Partial<Task>) {
   const db = new DB(new BptreeInmemDriver(), {
     traits: [dbIdTrait("space", "a0000000-0000-4000-8000-000000000001")],
   });
-  execSync(
-    db.loadTables([
-      tasksTable,
-      checklistItemsTable,
-      dailyListsTable,
-      dailyEntriesTable,
-      stashEntriesTable,
-    ]),
-  );
+  execSync(db.loadTables(registeredSpaceSyncableTables));
   execSync(
     db.insert(tasksTable, [{ ...defaultTask, id: "t1", title: "", ...task }]),
   );

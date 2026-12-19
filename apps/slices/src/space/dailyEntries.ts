@@ -5,10 +5,13 @@ import {
   selectFrom,
   upsert as upsertRows,
   v,
+  type SelectorGenerator,
+  type ActionGenerator,
 } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
 import {
+  assertValidTaskTime,
   dailyDateFormat,
   generateKeyPositionedBetween,
   normalizeOrderPosition,
@@ -16,7 +19,7 @@ import {
   orderPositionArg,
 } from "./utils";
 import { registerModelSlice } from "./maps";
-import { appById } from "./app";
+import { appById, appCanDrop } from "./app";
 import { dailyListById, createDailyListIfNotPresent } from "./dailyLists";
 import {
   createTaskNextToSectionItem,
@@ -26,9 +29,12 @@ import {
 import { deleteStashEntries } from "./stashEntries";
 import { taskById } from "./tasks";
 import { parse } from "date-fns";
+import { uuidv7 } from "uuidv7";
 import {
   dailyEntryType,
   dailyEntriesTable,
+  dailyListsTable,
+  type DailyList,
   tasksTable,
   Task,
   isTask,
@@ -41,6 +47,7 @@ import {
 export const defaultDailyEntry: DailyEntry = {
   type: dailyEntryType,
   id: "default-entry-id",
+  taskId: "default-task-id",
   orderToken: "",
   dailyListId: "",
   createdAt: 0,
@@ -79,6 +86,17 @@ export const dailyEntriesByIds = selector({
   },
 });
 
+export const dailyEntriesByTaskIds = selector({
+  name: "dailyEntriesByTaskIds",
+  args: { taskIds: v.array(v.string()) },
+  handler: function* dailyEntriesByTaskIds({ taskIds }) {
+    if (taskIds.length === 0) return [];
+    return (yield* selectFrom(dailyEntriesTable, "byTaskId").where((q) =>
+      taskIds.map((taskId) => q.eq("taskId", taskId)),
+    )) as DailyEntry[];
+  },
+});
+
 export const dailyEntryByIdOrDefault = selector({
   name: "dailyEntryByIdOrDefault",
   args: { id: v.string() },
@@ -91,7 +109,9 @@ export const dailyEntryByTaskId = selector({
   name: "dailyEntryByTaskId",
   args: { taskId: v.string() },
   handler: function* dailyEntryByTaskId({ taskId }) {
-    return yield* dailyEntryById({ id: taskId });
+    return (yield* selectFrom(dailyEntriesTable, "byTaskId")
+      .where((q) => q.eq("taskId", taskId))
+      .first()) as DailyEntry | undefined;
   },
 });
 
@@ -99,7 +119,7 @@ export const dailyListHasEntry = selector({
   name: "dailyListHasEntry",
   args: { taskId: v.string() },
   handler: function* dailyListHasEntry({ taskId }) {
-    const entry = yield* dailyEntryById({ id: taskId });
+    const entry = yield* dailyEntryByTaskId({ taskId });
     return entry !== undefined;
   },
 });
@@ -115,6 +135,58 @@ export const dailyEntriesByDailyListId = selector({
   },
 });
 
+export const dailyEntriesByDailyListIds = selector({
+  name: "dailyEntriesByDailyListIds",
+  args: { dailyListIds: v.array(v.string()) },
+  handler: function* dailyEntriesByDailyListIds({ dailyListIds }) {
+    if (dailyListIds.length === 0) return [];
+
+    return (yield* selectFrom(
+      dailyEntriesTable,
+      "byDailyListIdTokenOrdered",
+    ).where((q) =>
+      dailyListIds.map((dailyListId) => q.eq("dailyListId", dailyListId)),
+    )) as DailyEntry[];
+  },
+});
+
+export type DatedEntry = { date: string; entry: DailyEntry; task: Task };
+
+// Every DailyEntry with its Task for the given "yyyy-MM-dd" dates, in list
+// order. Bounded by the requested dates (calendar views ask for <= 42).
+export const datedEntriesByDates = selector({
+  name: "datedEntriesByDates",
+  args: { dates: v.array(v.string()) },
+  handler: function* datedEntriesByDates({
+    dates,
+  }): SelectorGenerator<DatedEntry[]> {
+    if (dates.length === 0) return [];
+    const dailyLists = (yield* selectFrom(dailyListsTable, "byDate").where(
+      (q) => dates.map((date) => q.eq("date", date)),
+    )) as DailyList[];
+    const entries = yield* dailyEntriesByDailyListIds({
+      dailyListIds: dailyLists.map((list) => list.id),
+    });
+    if (entries.length === 0) return [];
+
+    const tasks = (yield* selectFrom(tasksTable, "byId").where((q) =>
+      entries.map((entry) => q.eq("id", entry.taskId)),
+    )) as Task[];
+    const taskById = new Map(tasks.map((task) => [task.id, task]));
+    const dateByListId = new Map(
+      dailyLists.map((list) => [list.id, list.date]),
+    );
+
+    const result: DatedEntry[] = [];
+    for (const entry of entries) {
+      const task = taskById.get(entry.taskId);
+      const date = dateByListId.get(entry.dailyListId);
+      if (task && date) result.push({ date, entry, task });
+    }
+    return result;
+  },
+});
+
 export const dailyListTasksByState = selector({
   name: "dailyListTasksByState",
   args: {
@@ -126,7 +198,7 @@ export const dailyListTasksByState = selector({
     if (entries.length === 0) return [] as Task[];
 
     const tasks = (yield* selectFrom(tasksTable, "byId").where((q) =>
-      entries.map((entry) => q.eq("id", entry.id)),
+      entries.map((entry) => q.eq("id", entry.taskId)),
     )) as Task[];
     const matchingTasks = tasks.filter((task) => task.state === state);
 
@@ -136,7 +208,7 @@ export const dailyListTasksByState = selector({
 
     const taskById = new Map(matchingTasks.map((task) => [task.id, task]));
     return entries
-      .map((entry) => taskById.get(entry.id))
+      .map((entry) => taskById.get(entry.taskId))
       .filter((task): task is Task => task !== undefined);
   },
 });
@@ -146,14 +218,14 @@ export const dailyEntryChildrenIds = selector({
   args: { dailyListId: v.string() },
   handler: function* dailyEntryChildrenIds({
     dailyListId,
-  }): Generator<unknown, string[], unknown> {
+  }): SelectorGenerator<string[]> {
     const entries = yield* dailyEntriesByDailyListId({ dailyListId });
 
     const result: string[] = [];
     for (const entry of entries) {
-      const task = yield* taskById({ id: entry.id });
+      const task = yield* taskById({ id: entry.taskId });
       if (task && task.state === "todo") {
-        result.push(entry.id);
+        result.push(entry.taskId);
       }
     }
 
@@ -166,12 +238,12 @@ export const dailyEntryChildrenForDisplay = selector({
   args: { dailyListId: v.string() },
   handler: function* dailyEntryChildrenForDisplay({
     dailyListId,
-  }): Generator<unknown, ItemForDisplay[], unknown> {
+  }): SelectorGenerator<ItemForDisplay[]> {
     const entries = yield* dailyEntriesByDailyListId({ dailyListId });
-    const entryIds = entries.map((entry) => entry.id);
-    const tasks = entryIds.length
+    const taskIds = entries.map((entry) => entry.taskId);
+    const tasks = taskIds.length
       ? yield* selectFrom(tasksTable, "byId").where((q) =>
-          entryIds.map((id) => q.eq("id", id)),
+          taskIds.map((id) => q.eq("id", id)),
         )
       : [];
     const taskMap = new Map((tasks as Task[]).map((task) => [task.id, task]));
@@ -179,7 +251,7 @@ export const dailyEntryChildrenForDisplay = selector({
     const items: Task[] = [];
     const listItems: DailyEntry[] = [];
     for (const entry of entries) {
-      const task = taskMap.get(entry.id);
+      const task = taskMap.get(entry.taskId);
       if (task && task.state === "todo") {
         items.push(task);
         listItems.push(entry);
@@ -195,7 +267,7 @@ export const dailyEntryDateOfTask = selector({
   args: { taskId: v.string() },
   handler: function* dailyEntryDateOfTask({
     taskId,
-  }): Generator<unknown, Date | undefined, unknown> {
+  }): SelectorGenerator<Date | undefined> {
     const entry = yield* dailyEntryByTaskId({ taskId });
     if (!entry) return undefined as Date | undefined;
 
@@ -211,14 +283,14 @@ export const doneDailyEntryChildrenIds = selector({
   args: { dailyListId: v.string() },
   handler: function* doneDailyEntryChildrenIds({
     dailyListId,
-  }): Generator<unknown, string[], unknown> {
+  }): SelectorGenerator<string[]> {
     const entries = yield* dailyEntriesByDailyListId({ dailyListId });
 
     const doneTasks: { id: string; lastToggledAt: number }[] = [];
     for (const entry of entries) {
-      const task = yield* taskById({ id: entry.id });
+      const task = yield* taskById({ id: entry.taskId });
       if (task && task.state === "done") {
-        doneTasks.push({ id: entry.id, lastToggledAt: task.lastToggledAt });
+        doneTasks.push({ id: entry.taskId, lastToggledAt: task.lastToggledAt });
       }
     }
 
@@ -233,19 +305,19 @@ export const doneDailyEntryChildrenForDisplay = selector({
   args: { dailyListId: v.string() },
   handler: function* doneDailyEntryChildrenForDisplay({
     dailyListId,
-  }): Generator<unknown, ItemForDisplay[], unknown> {
+  }): SelectorGenerator<ItemForDisplay[]> {
     const entries = yield* dailyEntriesByDailyListId({ dailyListId });
-    const entryIds = entries.map((entry) => entry.id);
-    const tasks = entryIds.length
+    const taskIds = entries.map((entry) => entry.taskId);
+    const tasks = taskIds.length
       ? yield* selectFrom(tasksTable, "byId").where((q) =>
-          entryIds.map((id) => q.eq("id", id)),
+          taskIds.map((id) => q.eq("id", id)),
         )
       : [];
     const taskMap = new Map((tasks as Task[]).map((task) => [task.id, task]));
 
     const itemsWithEntries: { item: Task; listItem: DailyEntry }[] = [];
     for (const entry of entries) {
-      const task = taskMap.get(entry.id);
+      const task = taskMap.get(entry.taskId);
       if (task && task.state === "done") {
         itemsWithEntries.push({ item: task, listItem: entry });
       }
@@ -267,7 +339,7 @@ export const firstDailyEntryChild = selector({
   args: { dailyListId: v.string() },
   handler: function* firstDailyEntryChild({
     dailyListId,
-  }): Generator<unknown, Task | undefined, unknown> {
+  }): SelectorGenerator<Task | undefined> {
     const ids = yield* dailyEntryChildrenIds({ dailyListId });
     const firstChildId = ids[0];
     return firstChildId
@@ -281,7 +353,7 @@ export const lastDailyEntryChild = selector({
   args: { dailyListId: v.string() },
   handler: function* lastDailyEntryChild({
     dailyListId,
-  }): Generator<unknown, Task | undefined, unknown> {
+  }): SelectorGenerator<Task | undefined> {
     const ids = yield* dailyEntryChildrenIds({ dailyListId });
     const lastChildId = ids[ids.length - 1];
     return lastChildId
@@ -305,7 +377,7 @@ export const dailyEntrySiblings = selector({
       dailyListId: entry.dailyListId,
     });
 
-    const index = sortedEntries.findIndex((p) => p.id === taskId);
+    const index = sortedEntries.findIndex((p) => p.id === entry.id);
     if (index === -1) {
       return [undefined, undefined] as [
         DailyEntry | undefined,
@@ -332,33 +404,13 @@ export const dailyEntryCanDrop = selector({
     entryId,
     dropId,
     dropModelType,
-  }): Generator<unknown, boolean, unknown> {
-    const model = yield* appById({ id: dropId, modelType: dropModelType });
-    if (!model) return false;
-
-    const entry = yield* dailyEntryById({ id: entryId });
-    if (!entry) return false;
-
-    const task = yield* taskById({ id: entry.id });
-    if (!task) return false;
-
-    if (task.state === "done") return false;
-
-    if (isTask(model)) {
-      return model.state === "todo";
-    }
-
-    if (isDailyEntry(model)) {
-      const droppedTask = yield* taskById({ id: model.id });
-      return droppedTask !== undefined && droppedTask.state === "todo";
-    }
-
-    if (isStashEntry(model)) {
-      const droppedTask = yield* taskById({ id: model.id });
-      return droppedTask !== undefined && droppedTask.state === "todo";
-    }
-
-    return false;
+  }): SelectorGenerator<boolean> {
+    return yield* appCanDrop({
+      id: entryId,
+      modelType: dailyEntryType,
+      dropId,
+      dropModelType,
+    });
   },
 });
 
@@ -375,7 +427,7 @@ export const dailyEntryHandleDrop = action({
     dropId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const canDropResult = yield* dailyEntryCanDrop({
       entryId,
       dropId,
@@ -390,7 +442,7 @@ export const dailyEntryHandleDrop = action({
     if (!dropItem) return;
 
     const [up, down] = yield* dailyEntrySiblings({
-      taskId: entry.id,
+      taskId: entry.taskId,
     });
 
     let between: [string | undefined, string | undefined] = [
@@ -410,7 +462,7 @@ export const dailyEntryHandleDrop = action({
     if (isTask(dropItem) || isDailyEntry(dropItem)) {
       yield* upsertDailyEntry({
         entry: {
-          id: dropItem.id,
+          taskId: isTask(dropItem) ? dropItem.id : dropItem.taskId,
           dailyListId: entry.dailyListId,
           orderToken,
         },
@@ -418,7 +470,7 @@ export const dailyEntryHandleDrop = action({
     } else if (isStashEntry(dropItem)) {
       yield* upsertDailyEntry({
         entry: {
-          id: dropItem.id,
+          taskId: dropItem.taskId,
           dailyListId: entry.dailyListId,
           orderToken,
         },
@@ -440,8 +492,8 @@ export const reorderDailyEntry = action({
   },
   handler: function* ({ taskId, targetTaskId, edge }) {
     if (taskId === targetTaskId) return;
-    const source = yield* dailyEntryById({ id: taskId });
-    const target = yield* dailyEntryById({ id: targetTaskId });
+    const source = yield* dailyEntryByTaskId({ taskId });
+    const target = yield* dailyEntryByTaskId({ taskId: targetTaskId });
     if (!source || !target || source.dailyListId !== target.dailyListId) return;
     const sourceTask = yield* taskById({ id: taskId });
     const targetTask = yield* taskById({ id: targetTaskId });
@@ -449,8 +501,10 @@ export const reorderDailyEntry = action({
       return;
     const entries = (yield* dailyEntriesByDailyListId({
       dailyListId: target.dailyListId,
-    })).filter((entry) => entry.id !== taskId);
-    const targetIndex = entries.findIndex((entry) => entry.id === targetTaskId);
+    })).filter((entry) => entry.taskId !== taskId);
+    const targetIndex = entries.findIndex(
+      (entry) => entry.taskId === targetTaskId,
+    );
     const before = entries[targetIndex - 1];
     const after = entries[targetIndex + 1];
     const orderToken = generateJitteredKeyBetween(
@@ -469,22 +523,39 @@ export const deleteDailyEntries = action({
   },
 });
 
+export const deleteDailyEntriesByTaskIds = action({
+  name: "deleteDailyEntriesByTaskIds",
+  args: { taskIds: v.array(v.string()) },
+  handler: function* deleteDailyEntriesByTaskIds({ taskIds }) {
+    const entries = yield* dailyEntriesByTaskIds({ taskIds });
+    if (entries.length > 0) {
+      yield* deleteRows(
+        dailyEntriesTable,
+        entries.map((entry) => entry.id),
+      );
+    }
+  },
+});
+
 export const createDailyEntry = action({
   name: "createDailyEntry",
   args: {
     entry: v.required(v.partial(dailyEntriesTable.v()), [
-      "id",
+      "taskId",
       "dailyListId",
       "orderToken",
     ]),
   },
   handler: function* createDailyEntry({ entry }) {
+    assertValidTaskTime(entry.time);
     const newEntry: DailyEntry = {
       type: dailyEntryType,
-      id: entry.id,
+      id: uuidv7(),
+      taskId: entry.taskId,
       dailyListId: entry.dailyListId,
       orderToken: entry.orderToken,
       createdAt: Date.now(),
+      ...(entry.time == null ? {} : { time: entry.time }),
     };
 
     yield* insert(dailyEntriesTable, [newEntry]);
@@ -501,8 +572,19 @@ export const updateDailyEntry = action({
   handler: function* updateDailyEntry({ id, entry }) {
     const entryInState = yield* dailyEntryById({ id });
     if (!entryInState) throw new Error("Entry not found");
+    if (entry.taskId !== undefined && entry.taskId !== entryInState.taskId) {
+      throw new Error("Cannot change a daily entry taskId");
+    }
+    assertValidTaskTime(entry.time);
 
-    yield* upsertRows(dailyEntriesTable, [{ ...entryInState, ...entry }]);
+    yield* upsertRows(dailyEntriesTable, [
+      {
+        ...entryInState,
+        ...entry,
+        id: entryInState.id,
+        taskId: entryInState.taskId,
+      },
+    ]);
   },
 });
 
@@ -510,23 +592,23 @@ export const upsertDailyEntry = action({
   name: "upsertDailyEntry",
   args: {
     entry: v.required(v.partial(dailyEntriesTable.v()), [
-      "id",
+      "taskId",
       "dailyListId",
       "orderToken",
     ]),
   },
   handler: function* upsertDailyEntry({ entry }) {
-    const existing = yield* dailyEntryById({ id: entry.id });
+    const existing = yield* dailyEntryByTaskId({ taskId: entry.taskId });
 
     if (existing) {
       yield* updateDailyEntry({
-        id: entry.id,
+        id: existing.id,
         entry: {
           dailyListId: entry.dailyListId,
           orderToken: entry.orderToken,
         },
       });
-      return yield* dailyEntryByIdOrDefault({ id: entry.id });
+      return yield* dailyEntryByIdOrDefault({ id: existing.id });
     }
 
     return yield* createDailyEntry({ entry });
@@ -562,7 +644,7 @@ export const createDailyEntrySibling = action({
 
     return yield* createDailyEntry({
       entry: {
-        id: newTask.id,
+        taskId: newTask.id,
         dailyListId: entry.dailyListId,
         orderToken: dailyListOrderToken,
       },
@@ -574,7 +656,18 @@ export const removeFromDailyList = action({
   name: "removeFromDailyList",
   args: { taskId: v.string() },
   handler: function* removeFromDailyList({ taskId }) {
-    yield* deleteDailyEntries({ ids: [taskId] });
+    yield* deleteDailyEntriesByTaskIds({ taskIds: [taskId] });
+  },
+});
+
+export const setDailyEntryTime = action({
+  name: "setDailyEntryTime",
+  args: { taskId: v.string(), time: v.union(v.string(), v.null()) },
+  handler: function* setDailyEntryTime({ taskId, time }) {
+    const entry = yield* dailyEntryByTaskId({ taskId });
+    if (!entry) throw new Error("Task not in daily list");
+
+    yield* updateDailyEntry({ id: entry.id, entry: { time } });
   },
 });
 
@@ -583,8 +676,9 @@ export const createEntryInDailyList = action({
   args: {
     taskId: v.string(),
     date: v.string(),
+    time: v.optional(v.union(v.string(), v.null())),
   },
-  handler: function* createEntryInDailyList({ taskId, date }) {
+  handler: function* createEntryInDailyList({ taskId, date, time }) {
     const dailyList = yield* createDailyListIfNotPresent({ date });
 
     const entries = yield* dailyEntriesByDailyListId({
@@ -595,9 +689,10 @@ export const createEntryInDailyList = action({
 
     return yield* createDailyEntry({
       entry: {
-        id: taskId,
+        taskId,
         dailyListId: dailyList.id,
         orderToken,
+        time,
       },
     });
   },
@@ -614,7 +709,7 @@ export const addToDailyList = action({
     taskId,
     dailyListId,
     position,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const task = yield* taskById({ id: taskId });
     if (!task) throw new Error("Task not found");
 
@@ -651,7 +746,7 @@ export const addToDailyList = action({
     }
 
     yield* upsertDailyEntry({
-      entry: { id: taskId, dailyListId, orderToken },
+      entry: { taskId, dailyListId, orderToken },
     });
   },
 });
@@ -662,14 +757,19 @@ export const scheduleTask = action({
     taskId: v.string(),
     date: v.string(),
     position: orderPositionArg,
+    // Omit to keep the task's current time; null clears it.
+    time: v.optional(v.union(v.string(), v.null())),
   },
-  handler: function* scheduleTask({ taskId, date, position }) {
+  handler: function* scheduleTask({ taskId, date, position, time }) {
     const dailyList = yield* createDailyListIfNotPresent({ date });
     yield* addToDailyList({
       taskId,
       dailyListId: dailyList.id,
       position,
     });
+    if (time !== undefined) {
+      yield* setDailyEntryTime({ taskId, time });
+    }
     return yield* dailyEntryByTaskId({ taskId });
   },
 });

@@ -10,11 +10,11 @@ import { publicProcedure, router } from "./trpc";
 import { assertSupportedSyncVersion } from "./syncVersion";
 
 describe("sync version enforcement", () => {
-  it("accepts version 3", () => {
-    expect(() => assertSupportedSyncVersion(3)).not.toThrow();
+  it("accepts version 16", () => {
+    expect(() => assertSupportedSyncVersion(16)).not.toThrow();
   });
 
-  it.each([undefined, 0, 1, 2, 4, 3.1])(
+  it.each([undefined, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])(
     "rejects unsupported version %s",
     (version) => {
       try {
@@ -23,8 +23,9 @@ describe("sync version enforcement", () => {
       } catch (error) {
         expect(error).toBeInstanceOf(TRPCError);
         expect(error).toMatchObject({ code: "PRECONDITION_FAILED" });
-        if (!(error instanceof TRPCError)) throw error;
-        expect(error.cause).toBeInstanceOf(UnsupportedSyncVersionError);
+        expect((error as TRPCError).cause).toBeInstanceOf(
+          UnsupportedSyncVersionError,
+        );
       }
     },
   );
@@ -42,7 +43,7 @@ describe("sync version enforcement", () => {
       req: new Request("http://localhost/trpc/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ syncVersion: 2 }),
+        body: JSON.stringify({ syncVersion: 1 }),
       }),
       router: syncRouter,
       createContext: () => ({ user: null }),
@@ -60,9 +61,9 @@ describe("sync version enforcement", () => {
     expect(body.error.data.code).toBe("PRECONDITION_FAILED");
     expect(body.error.data.syncVersion).toEqual({
       code: SYNC_VERSION_UNSUPPORTED,
-      received: 2,
-      minimum: 3,
-      maximum: 3,
+      received: 1,
+      minimum: 16,
+      maximum: 16,
     });
   });
 });

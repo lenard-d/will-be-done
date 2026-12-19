@@ -5,6 +5,7 @@ import {
   execSync,
   selectSync,
   syncDispatch,
+  type SelectorGenerator,
 } from "@will-be-done/hyperdb";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import { dbIdTrait } from "../traits";
@@ -12,6 +13,8 @@ import {
   checklistItemChildren,
   createItem as createChecklistItem,
   toggleChecklistItemState,
+  deleteItems,
+  updateChecklistItemContent,
 } from "./checklistItems";
 import { ChecklistItem, checklistItemsTable } from "./tables";
 
@@ -19,7 +22,7 @@ const selector = createSelector();
 
 function runSelector<T>(
   db: DB,
-  handler: () => Generator<unknown, T, unknown>,
+  handler: () => SelectorGenerator<T>,
   _deps: unknown[],
 ): T {
   const testSelector = selector({
@@ -92,4 +95,17 @@ describe("checklist item state ordering", () => {
 
     expect(childIds(db)).toEqual(["todo-2", "todo-3", "todo-1"]);
   });
+});
+
+it("ignores an editor save after its checklist item was deleted", () => {
+  const db = createDB();
+  createItem(db, { id: "removed", state: "todo" });
+  syncDispatch(db, deleteItems({ ids: ["removed"] }));
+
+  syncDispatch(
+    db,
+    updateChecklistItemContent({ id: "removed", contentDoc: "stale-draft" }),
+  );
+
+  expect(childIds(db)).toEqual([]);
 });

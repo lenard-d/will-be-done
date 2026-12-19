@@ -64,6 +64,10 @@ export const authUtils = {
     return map[spaceId] ?? null;
   },
 
+  // Changes whenever the user signs in, signs out, or switches accounts.
+  sessionId: (): string =>
+    `${authUtils.getUserId() ?? ""}:${authUtils.getToken() ?? ""}`,
+
   isAuthenticated: (): boolean => {
     return (
       !!localStorage.getItem(AUTH_TOKEN_KEY) &&
@@ -72,6 +76,4 @@ export const authUtils = {
   },
 };
 
-export const isDemoMode = () =>
-  typeof window !== "undefined" &&
-  window.location.hostname === "demo.will-be-done.app";
+export { isDemoMode } from "./demoMode";

@@ -1,13 +1,11 @@
-import { format } from "date-fns";
+import { format, parse } from "date-fns";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
-import { v } from "@will-be-done/hyperdb";
+import { v, type SelectorGenerator } from "@will-be-done/hyperdb";
 
 // Utility types
 export type OrderableItem = {
   orderToken: string;
 };
-
-export type GenReturn<T> = Generator<unknown, T, unknown>;
 
 // Utility functions
 export function timeCompare(
@@ -20,8 +18,8 @@ export function timeCompare(
 export function* generateOrderTokenPositioned(
   parentId: string,
   current: {
-    lastChild(parentId: string): GenReturn<OrderableItem | undefined>;
-    firstChild(parentId: string): GenReturn<OrderableItem | undefined>;
+    lastChild(parentId: string): SelectorGenerator<OrderableItem | undefined>;
+    firstChild(parentId: string): SelectorGenerator<OrderableItem | undefined>;
   },
   position:
     | [OrderableItem | undefined, OrderableItem | undefined]
@@ -54,6 +52,40 @@ export function getDMY(date: Date): string {
   return format(date, dailyDateFormat);
 }
 
+export function parseDMY(dateStr: string): Date {
+  return parse(dateStr, dailyDateFormat, new Date());
+}
+
+// Task times are floating 24-hour "HH:mm" wall-clock values.
+export const taskTimePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const maxTaskDurationMinutes = 7 * 24 * 60;
+
+export function isValidTaskTime(time: string): boolean {
+  return taskTimePattern.test(time);
+}
+
+export function isValidTaskDuration(minutes: number): boolean {
+  return (
+    Number.isInteger(minutes) &&
+    minutes >= 1 &&
+    minutes <= maxTaskDurationMinutes
+  );
+}
+
+export function assertValidTaskTime(time: string | null | undefined) {
+  if (time != null && !isValidTaskTime(time)) {
+    throw new Error(`Invalid task time "${time}", expected HH:mm`);
+  }
+}
+
+export function assertValidTaskDuration(minutes: number | null | undefined) {
+  if (minutes != null && !isValidTaskDuration(minutes)) {
+    throw new Error(
+      `Invalid task duration ${minutes}, expected 1-${maxTaskDurationMinutes} minutes`,
+    );
+  }
+}
+
 export function generateKeyPositionedBetween(
   item: OrderableItem,
   siblings: [OrderableItem | undefined, OrderableItem | undefined],
@@ -78,9 +110,7 @@ export function assertUnreachable(x: never): never {
   throw new Error("Unreachable code reached: " + x);
 }
 
-const orderPositionPairArg = v.array(
-  v.union(v.object({ orderToken: v.string() }), v.null()),
-);
+const orderPositionPairArg = v.array(v.pass<OrderableItem | null>());
 
 export const orderPositionArg = v.union(
   v.literal("append"),

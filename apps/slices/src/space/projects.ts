@@ -5,6 +5,8 @@ import {
   selectFrom,
   upsert,
   v,
+  type SelectorGenerator,
+  type ActionGenerator,
 } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
@@ -13,8 +15,9 @@ import {
   generateOrderTokenPositioned,
   normalizeOrderPosition,
   orderPositionArg,
+  parseDMY,
 } from "./utils";
-import { appById } from "./app";
+import { appById, appCanDrop } from "./app";
 import {
   createProjectSection,
   deleteProjectSections,
@@ -35,12 +38,18 @@ import { dailyEntryByTaskId } from "./dailyEntries";
 import { stashEntryAllTaskIds } from "./stashEntries";
 import { taskById, updateTask } from "./tasks";
 import { updateTemplate } from "./taskTemplates";
+import { updateNote } from "./notes";
 import {
   firstProjectSectionItem,
   lastProjectSectionItem,
 } from "./projectSectionItems";
 import { registerModelSlice } from "./maps";
-import { genUUIDV5 } from "../traits";
+import { liftProjectTreeChildren, projectTreeEdgeToken } from "./projectTree";
+import {
+  deleteBackgroundLinks,
+  projectBackgroundParentId,
+} from "./attachments";
+import { createdByField, genUUIDV5 } from "../traits";
 import { startOfDay } from "date-fns";
 import {
   projectType,
@@ -53,6 +62,7 @@ import {
   isDailyEntry,
   isTask,
   isTaskTemplate,
+  isNote,
 } from "./tables";
 
 export const defaultProject: Project = {
@@ -65,9 +75,7 @@ export const defaultProject: Project = {
   createdAt: 0,
 };
 
-function* projectTodoTaskIds(
-  projectId: string,
-): Generator<unknown, string[], unknown> {
+function* projectTodoTaskIds(projectId: string): SelectorGenerator<string[]> {
   const sections = yield* projectSectionsByProjectId({ projectId });
   const projectSectionIds = sections.map((section) => section.id);
   if (projectSectionIds.length === 0) return [];
@@ -127,27 +135,16 @@ export const projectCanDrop = selector({
     projectId,
     dropItemId,
     dropModelType,
-  }): Generator<unknown, boolean, unknown> {
-    const project = yield* projectById({ id: projectId });
-    if (!project) return false;
+  }): SelectorGenerator<boolean> {
+    // App drops unwrap stash entries before calling the item handler.
+    if (dropModelType === "stashEntry") return false;
 
-    const dropItem = yield* appById({
-      id: dropItemId,
-      modelType: dropModelType,
+    return yield* appCanDrop({
+      id: projectId,
+      modelType: projectType,
+      dropId: dropItemId,
+      dropModelType,
     });
-    if (!dropItem) return false;
-
-    // Projects can accept tasks, templates, entries, and other projects
-    if (isProject(dropItem) || isTask(dropItem) || isTaskTemplate(dropItem)) {
-      return true;
-    }
-
-    if (isDailyEntry(dropItem)) {
-      const task = yield* taskById({ id: dropItem.id });
-      return task !== undefined && task.state === "todo";
-    }
-
-    return false;
   },
 });
 
@@ -170,7 +167,7 @@ export const overdueTasksCountExceptDailiesCount = selector({
     projectId,
     exceptDailyListIds,
     currentDate,
-  }): Generator<unknown, number, unknown> {
+  }): SelectorGenerator<number> {
     const currentDay = startOfDay(new Date(currentDate));
 
     const taskIds = yield* dailyListAllTaskIds({
@@ -207,7 +204,7 @@ export const overdueTasksCountExceptDailiesCount = selector({
       const dailyList = dailyListMap.get(entry.dailyListId);
       if (!dailyList) continue;
 
-      const listDate = new Date(dailyList.date);
+      const listDate = parseDMY(dailyList.date);
       if (listDate < currentDay) {
         overdueCount++;
       }
@@ -226,7 +223,7 @@ export const notDoneTasksCountExceptDailiesCount = selector({
   handler: function* notDoneTasksCountExceptDailiesCount({
     projectId,
     exceptDailyListIds,
-  }): Generator<unknown, number, unknown> {
+  }): SelectorGenerator<number> {
     const taskIds = yield* dailyListAllTaskIds({
       dailyListIds: exceptDailyListIds,
     });
@@ -248,7 +245,7 @@ export const overdueTasksCountExceptDailiesAndStashCount = selector({
     projectId,
     exceptDailyListIds,
     currentDate,
-  }): Generator<unknown, number, unknown> {
+  }): SelectorGenerator<number> {
     const currentDay = startOfDay(new Date(currentDate));
 
     const taskIds = yield* dailyListAllTaskIds({
@@ -286,7 +283,7 @@ export const overdueTasksCountExceptDailiesAndStashCount = selector({
       const dailyList = dailyListMap.get(entry.dailyListId);
       if (!dailyList) continue;
 
-      const listDate = new Date(dailyList.date);
+      const listDate = parseDMY(dailyList.date);
       if (listDate < currentDay) {
         overdueCount++;
       }
@@ -305,7 +302,7 @@ export const notDoneTasksCountExceptDailiesAndStashCount = selector({
   handler: function* notDoneTasksCountExceptDailiesAndStashCount({
     projectId,
     exceptDailyListIds,
-  }): Generator<unknown, number, unknown> {
+  }): SelectorGenerator<number> {
     const taskIds = yield* dailyListAllTaskIds({
       dailyListIds: exceptDailyListIds,
     });
@@ -326,12 +323,19 @@ export const createProject = action({
   handler: function* createProject({
     project,
     position,
-  }): Generator<unknown, Project, unknown> {
-    const orderToken = yield* generateOrderTokenPositioned(
-      "all-projects-list",
-      { firstChild: firstProjectChild, lastChild: lastProjectChild },
-      normalizeOrderPosition(position),
-    );
+  }): ActionGenerator<Project> {
+    // Folders share the order space, so the ends are past them too.
+    const orderToken =
+      position === "append" || position === "prepend"
+        ? yield* projectTreeEdgeToken(position === "append" ? "last" : "first")
+        : yield* generateOrderTokenPositioned(
+            "all-projects-list",
+            {
+              firstChild: () => firstProjectChild({}),
+              lastChild: () => lastProjectChild({}),
+            },
+            normalizeOrderPosition(position),
+          );
 
     const id = project.id || uuidv7();
     const newProject: Project = {
@@ -342,6 +346,7 @@ export const createProject = action({
       isInbox: false,
       createdAt: Date.now(),
       orderToken: orderToken,
+      ...(yield* createdByField()),
       ...project,
     };
 
@@ -379,11 +384,7 @@ export const createProject = action({
 export const createInboxIfNotExists = action({
   name: "createInboxIfNotExists",
   args: {},
-  handler: function* createInboxIfNotExists(): Generator<
-    unknown,
-    Project,
-    unknown
-  > {
+  handler: function* createInboxIfNotExists(): ActionGenerator<Project> {
     const inbox = yield* projectById({ id: yield* inboxProjectId({}) });
     if (inbox) {
       return inbox;
@@ -409,10 +410,7 @@ export const updateProject = action({
     id: v.string(),
     project: v.partial(projectsTable.v()),
   },
-  handler: function* updateProject({
-    id,
-    project,
-  }): Generator<unknown, void, unknown> {
+  handler: function* updateProject({ id, project }): ActionGenerator<void> {
     const projectInState = yield* projectById({ id });
     if (!projectInState) throw new Error("Project not found");
 
@@ -423,14 +421,14 @@ export const updateProject = action({
 export const deleteProjects = action({
   name: "deleteProjects",
   args: { ids: v.array(v.string()) },
-  handler: function* deleteProjects({
-    ids,
-  }): Generator<unknown, void, unknown> {
+  handler: function* deleteProjects({ ids }): ActionGenerator<void> {
     const projectSections = yield* projectSectionsByProjectIds({
       projectIds: ids,
     });
 
     yield* deleteProjectSections({ ids: projectSections.map((c) => c.id) });
+    yield* deleteBackgroundLinks(ids.map(projectBackgroundParentId));
+    yield* liftProjectTreeChildren(ids);
     yield* deleteRows(projectsTable, ids);
   },
 });
@@ -448,7 +446,7 @@ export const projectHandleDrop = action({
     dropItemId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const canDropResult = yield* projectCanDrop({
       projectId,
       dropItemId,
@@ -489,6 +487,7 @@ export const projectHandleDrop = action({
     } else if (
       isTask(dropItem) ||
       isTaskTemplate(dropItem) ||
+      isNote(dropItem) ||
       isDailyEntry(dropItem)
     ) {
       const section = yield* firstProjectSectionChild({
@@ -524,9 +523,17 @@ export const projectHandleDrop = action({
             orderToken,
           },
         });
+      } else if (isNote(dropItem)) {
+        yield* updateNote({
+          id: dropItem.id,
+          note: {
+            projectSectionId: section.id,
+            orderToken,
+          },
+        });
       } else if (isDailyEntry(dropItem)) {
         // When dropping a entry onto a project, move the underlying task
-        const task = yield* taskById({ id: dropItem.id });
+        const task = yield* taskById({ id: dropItem.taskId });
         if (task) {
           yield* updateTask({
             id: task.id,
@@ -555,7 +562,7 @@ export const createProjectTask = action({
     projectId,
     position,
     taskAttrs,
-  }): Generator<unknown, Task, unknown> {
+  }): ActionGenerator<Task> {
     const project = yield* projectById({ id: projectId });
     if (!project) throw new Error("Project not found");
 
@@ -592,7 +599,7 @@ export const createProjectTaskIfNotExists = action({
     taskId,
     position,
     taskAttrs,
-  }): Generator<unknown, Task, unknown> {
+  }): ActionGenerator<Task> {
     const task = yield* taskById({ id: taskId });
     if (task) {
       return task;

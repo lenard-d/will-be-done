@@ -51,7 +51,7 @@ function positionalArgs() {
 }
 
 async function main() {
-  const { createSelector, selectFrom, selectSync, syncDispatch } =
+  const { createSelector, selectFrom, selectAsync, asyncDispatch } =
     await import("@will-be-done/hyperdb");
   const { getHyperDB, getMainHyperDB } = await import("../src/db/db.ts");
   const { spaceDBConfig } = await import("../src/db/configs.ts");
@@ -74,49 +74,47 @@ async function main() {
       return yield* selectFrom(dbsTable, "byIdTypes");
     },
   });
-  const mainDb = getMainHyperDB();
-  const users = () =>
-    selectSync(mainDb, { selector: allUsers, args: {} }).map(
+  const mainDb = await getMainHyperDB();
+  const users = async () =>
+    (await selectAsync(mainDb, { selector: allUsers, args: {} })).map(
       ({ password: _password, ...user }) => user,
     );
-  const spaces = () =>
-    selectSync(mainDb, { selector: allDbs, args: {} }).filter(
+  const spaces = async () =>
+    (await selectAsync(mainDb, { selector: allDbs, args: {} })).filter(
       (row) => row.type === "space",
     );
-  const spaceContext = () => {
+  const spaceContext = async () => {
     let spaceId: string;
     try {
-      spaceId = resolveSpaceId(option("--space"), spaces());
+      spaceId = resolveSpaceId(option("--space"), await spaces());
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error));
     }
-    return { spaceId, db: getHyperDB(spaceDBConfig(spaceId)).db };
+    return { spaceId, db: (await getHyperDB(spaceDBConfig(spaceId))).db };
   };
-  type AnyDb =
-    | ReturnType<typeof getMainHyperDB>
-    | ReturnType<typeof getHyperDB>["db"];
-  const projects = (db: AnyDb) =>
-    selectSync(db, { selector: space.allProjects, args: {} });
-  const categories = (db: AnyDb) =>
-    selectSync(db, { selector: space.allProjectSections, args: {} });
-  const tasks = (db: AnyDb) =>
-    selectSync(db, { selector: space.allTasks, args: {} });
-  const requireProject = (db: AnyDb, projectId: string) =>
-    projects(db).find((project) => project.id === projectId) ??
+  type SpaceDb = Awaited<ReturnType<typeof spaceContext>>["db"];
+  const projects = (db: SpaceDb) =>
+    selectAsync(db, { selector: space.allProjects, args: {} });
+  const categories = (db: SpaceDb) =>
+    selectAsync(db, { selector: space.allProjectSections, args: {} });
+  const tasks = (db: SpaceDb) =>
+    selectAsync(db, { selector: space.allTasks, args: {} });
+  const requireProject = async (db: SpaceDb, projectId: string) =>
+    (await projects(db)).find((project) => project.id === projectId) ??
     fail(`Project not found: ${projectId}`);
-  const requireCategory = (db: AnyDb, categoryId: string) =>
-    categories(db).find((category) => category.id === categoryId) ??
+  const requireCategory = async (db: SpaceDb, categoryId: string) =>
+    (await categories(db)).find((category) => category.id === categoryId) ??
     fail(`Category not found: ${categoryId}`);
-  const requireTask = (db: AnyDb, taskId: string) =>
-    tasks(db).find((task) => task.id === taskId) ??
+  const requireTask = async (db: SpaceDb, taskId: string) =>
+    (await tasks(db)).find((task) => task.id === taskId) ??
     fail(`Task not found: ${taskId}`);
-  const chooseCategory = (db: AnyDb) => {
+  const chooseCategory = async (db: SpaceDb) => {
     const explicitCategory = option("--category");
     const explicitProject = option("--project");
     if (explicitCategory) {
-      const category = requireCategory(db, explicitCategory);
+      const category = await requireCategory(db, explicitCategory);
       if (explicitProject) {
-        requireProject(db, explicitProject);
+        await requireProject(db, explicitProject);
         if (category.projectId !== explicitProject) {
           fail(
             `Category ${explicitCategory} does not belong to project ${explicitProject}`,
@@ -125,56 +123,62 @@ async function main() {
       }
       return category.id;
     }
-    const rows = projects(db);
+    const rows = await projects(db);
     const projectId =
       explicitProject ?? rows.find((row) => row.isInbox)?.id ?? rows[0]?.id;
     if (!projectId) fail("No project found");
-    requireProject(db, projectId);
+    await requireProject(db, projectId);
     return (
-      categories(db).find((row) => row.projectId === projectId)?.id ??
+      (await categories(db)).find((row) => row.projectId === projectId)?.id ??
       fail(`Project has no category: ${projectId}`)
     );
   };
+  const taskById = (db: SpaceDb, id: string) =>
+    selectAsync(db, { selector: space.taskById, args: { id } });
 
   if (!group) usage();
   if (group === "status") {
-    output({ ok: true, users: users().length, spaces: spaces().length });
+    output({
+      ok: true,
+      users: (await users()).length,
+      spaces: (await spaces()).length,
+    });
   } else if (group === "users") {
-    output(users());
+    output(await users());
   } else if (group === "spaces") {
-    output(spaces());
+    output(await spaces());
   } else if (group === "projects" && command === "list") {
-    const { spaceId, db } = spaceContext();
-    output({ spaceId, projects: projects(db) });
+    const { spaceId, db } = await spaceContext();
+    output({ spaceId, projects: await projects(db) });
   } else if (group === "projects" && command === "create") {
     const title = positionalArgs().join(" ") || fail("Missing project title");
-    const { spaceId, db } = spaceContext();
-    const project = syncDispatch(
+    const { spaceId, db } = await spaceContext();
+    const project = await asyncDispatch(
       db,
       space.createProject({ project: { title }, position: "append" }),
     );
     output({ spaceId, project });
   } else if (group === "projects" && command === "update") {
     const projectId = positionalArgs()[0] || fail("Missing project-id");
-    const { spaceId, db } = spaceContext();
+    const { spaceId, db } = await spaceContext();
     const project: { title?: string; icon?: string } = {};
     if (option("--title")) project.title = option("--title");
     if (option("--icon")) project.icon = option("--icon");
     if (Object.keys(project).length === 0) fail("Nothing to update");
-    syncDispatch(db, space.updateProject({ id: projectId, project }));
+    await asyncDispatch(db, space.updateProject({ id: projectId, project }));
     output({
       spaceId,
-      project: selectSync(db, {
+      project: await selectAsync(db, {
         selector: space.projectById,
         args: { id: projectId },
       }),
     });
   } else if (group === "categories" && command === "list") {
-    const { spaceId, db } = spaceContext();
+    const { spaceId, db } = await spaceContext();
     const projectId = option("--project");
     output({
       spaceId,
-      categories: categories(db).filter(
+      categories: (await categories(db)).filter(
         (row) => !projectId || row.projectId === projectId,
       ),
     });
@@ -182,9 +186,9 @@ async function main() {
     const args = positionalArgs();
     const projectId = args[0] || fail("Missing project-id");
     const title = args.slice(1).join(" ") || fail("Missing category title");
-    const { spaceId, db } = spaceContext();
-    requireProject(db, projectId);
-    const category = syncDispatch(
+    const { spaceId, db } = await spaceContext();
+    await requireProject(db, projectId);
+    const category = await asyncDispatch(
       db,
       space.createProjectSection({
         sectionDraft: { projectId, title },
@@ -193,18 +197,18 @@ async function main() {
     );
     output({ spaceId, category });
   } else if (group === "tasks" && command === "list") {
-    const { spaceId, db } = spaceContext();
+    const { spaceId, db } = await spaceContext();
     const state = option("--state") ?? "todo";
     if (!new Set(["todo", "done", "all"]).has(state)) {
       fail("--state must be todo, done, or all");
     }
-    let rows = tasks(db).filter(
+    let rows = (await tasks(db)).filter(
       (task) => state === "all" || task.state === state,
     );
     const projectId = option("--project");
     if (projectId) {
       const categoryIds = new Set(
-        categories(db)
+        (await categories(db))
           .filter((category) => category.projectId === projectId)
           .map((category) => category.id),
       );
@@ -213,11 +217,11 @@ async function main() {
     output({ spaceId, tasks: rows });
   } else if (group === "tasks" && command === "create") {
     const title = positionalArgs().join(" ") || fail("Missing task title");
-    const { spaceId, db } = spaceContext();
-    const task = syncDispatch(
+    const { spaceId, db } = await spaceContext();
+    const task = await asyncDispatch(
       db,
       space.createTaskInSection({
-        projectSectionId: chooseCategory(db),
+        projectSectionId: await chooseCategory(db),
         position: "append",
         taskAttrs: { title, content: option("--content") },
       }),
@@ -225,7 +229,7 @@ async function main() {
     output({ spaceId, task });
   } else if (group === "tasks" && command === "update") {
     const taskId = positionalArgs()[0] || fail("Missing task-id");
-    const { spaceId, db } = spaceContext();
+    const { spaceId, db } = await spaceContext();
     const task: {
       title?: string;
       content?: string;
@@ -240,33 +244,21 @@ async function main() {
       task.state = state;
     }
     if (option("--category") || option("--project")) {
-      task.projectSectionId = chooseCategory(db);
+      task.projectSectionId = await chooseCategory(db);
     }
     if (Object.keys(task).length === 0) fail("Nothing to update");
-    syncDispatch(db, space.updateTask({ id: taskId, task }));
-    output({
-      spaceId,
-      task: selectSync(db, {
-        selector: space.taskById,
-        args: { id: taskId },
-      }),
-    });
+    await asyncDispatch(db, space.updateTask({ id: taskId, task }));
+    output({ spaceId, task: await taskById(db, taskId) });
   } else if (group === "tasks" && command === "toggle") {
     const taskId = positionalArgs()[0] || fail("Missing task-id");
-    const { spaceId, db } = spaceContext();
-    syncDispatch(db, space.toggleTaskState({ taskId }));
-    output({
-      spaceId,
-      task: selectSync(db, {
-        selector: space.taskById,
-        args: { id: taskId },
-      }),
-    });
+    const { spaceId, db } = await spaceContext();
+    await asyncDispatch(db, space.toggleTaskState({ taskId }));
+    output({ spaceId, task: await taskById(db, taskId) });
   } else if (group === "tasks" && command === "delete") {
     const taskId = positionalArgs()[0] || fail("Missing task-id");
-    const { spaceId, db } = spaceContext();
-    requireTask(db, taskId);
-    syncDispatch(db, space.deleteTasks({ ids: [taskId] }));
+    const { spaceId, db } = await spaceContext();
+    await requireTask(db, taskId);
+    await asyncDispatch(db, space.deleteTasks({ ids: [taskId] }));
     output({ spaceId, deleted: taskId });
   } else {
     usage();

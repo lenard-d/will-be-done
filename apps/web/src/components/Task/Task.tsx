@@ -35,7 +35,6 @@ import {
 import { MoveModal } from "@/components/MoveTaskModel/MoveModel";
 import { useGlobalListener } from "@/components/GlobalListener/hooks.tsx";
 import { isInputElement } from "../../utils/isInputElement";
-import { waitForLocalPersistence } from "@/store/waitForLocalPersistence";
 import { useDebouncedPersistedDraft } from "@/hooks/useDebouncedPersistedDraft";
 import {
   getDOMAdjacentStackedPlaceholder,
@@ -46,7 +45,6 @@ import clsx from "clsx";
 import { Calendar as CalendarIcon, CircleDashed, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  addToDailyList,
   AnyModelType,
   appById,
   appDeleteModel,
@@ -55,7 +53,6 @@ import {
   ListItem,
   listItemByIdOrDefault,
   type ListItemType,
-  createDailyListIfNotPresent,
   createItem,
   createTaskNextToListItem,
   createTaskNextToPlannedItem,
@@ -88,6 +85,7 @@ import {
   toggleTaskState,
   updateTask,
   updateTemplate,
+  scheduleTask,
 } from "@will-be-done/slices/space";
 import {
   useAsyncDispatch,
@@ -111,10 +109,11 @@ import {
   useItemDetailsOpen,
 } from "@/components/ItemDetails/ItemDetailsStore.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory.ts";
 import { mobileMediaQuery } from "@/hooks/use-mobile.ts";
 import { useTaskSortContext } from "@/components/TaskSorting/TaskSortContext";
 import { reorderDailyEntry } from "@will-be-done/slices/space";
+import { titleMarkdown, titleText } from "@/lib/plainTitle";
+import { waitForLocalPersistence } from "@/store/waitForLocalPersistence";
 
 export const DropTaskIndicator = ({
   direction,
@@ -194,7 +193,7 @@ export const PreloadedTaskComp = ({
     startOfDay(date) > lastScheduleTime &&
     isTask(item) &&
     item.state === "todo";
-  const taskTitle = item.title;
+  const taskTitle = titleText(item.title);
 
   const [closestEdge, setClosestEdge] = useState<Edge | null>(null);
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
@@ -218,7 +217,6 @@ export const PreloadedTaskComp = ({
     (s) => !s.isFocusDisabled && s.editItemKey === focusableItemKey,
   );
   const select = useSelectAsync();
-  const { executeTaskCommand } = useTaskCommandHistory();
   const openProject = useOpenProject();
 
   const db = useDB();
@@ -234,15 +232,13 @@ export const PreloadedTaskComp = ({
           return;
         }
 
-        await executeTaskCommand([taskId], () =>
-          dispatch(
-            updateTask({
-              id: taskId,
-              task: {
-                title,
-              },
-            }),
-          ),
+        await dispatch(
+          updateTask({
+            id: taskId,
+            task: {
+              title: titleMarkdown(title),
+            },
+          }),
         );
         await waitForLocalPersistence(db);
         return;
@@ -262,14 +258,14 @@ export const PreloadedTaskComp = ({
           updateTemplate({
             id: taskId,
             template: {
-              title,
+              title: titleMarkdown(title),
             },
           }),
         );
         await waitForLocalPersistence(db);
       }
     },
-    [db, item, dispatch, executeTaskCommand, select, taskId],
+    [db, item, dispatch, select, taskId],
   );
 
   const {
@@ -289,9 +285,7 @@ export const PreloadedTaskComp = ({
       const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
       const taskState = item.state;
-      await executeTaskCommand([taskId], () =>
-        dispatch(toggleTaskState({ taskId })),
-      );
+      await dispatch(toggleTaskState({ taskId }));
 
       if (!isFocused) return;
 
@@ -329,27 +323,15 @@ export const PreloadedTaskComp = ({
         useFocusStore.getState().focusByKey(upKey!);
       }
     })();
-  }, [
-    dispatch,
-    executeTaskCommand,
-    focusableItemKey,
-    isFocused,
-    item,
-    select,
-    taskId,
-  ]);
+  }, [dispatch, focusableItemKey, isFocused, item, select, taskId]);
 
   const handleDelete = useCallback(() => {
     const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
     flushEditedTitle();
-    const deleteItem = () =>
-      dispatch(appDeleteModel({ id: listItem.id, modelType: listItem.type }));
-    if (isTask(item)) {
-      void executeTaskCommand([taskId], deleteItem);
-    } else {
-      void deleteItem();
-    }
+    void dispatch(
+      appDeleteModel({ id: listItem.id, modelType: listItem.type }),
+    );
 
     if (downKey) {
       useFocusStore.getState().focusByKey(downKey);
@@ -362,11 +344,8 @@ export const PreloadedTaskComp = ({
     listItem.id,
     listItem.type,
     dispatch,
-    executeTaskCommand,
     flushEditedTitle,
     focusableItemKey,
-    item,
-    taskId,
   ]);
 
   const handleMoveColumn = useCallback(
@@ -399,7 +378,7 @@ export const PreloadedTaskComp = ({
           }),
         );
       if (isTask(item)) {
-        void executeTaskCommand([taskId], moveItem);
+        void moveItem();
       } else {
         void moveItem();
       }
@@ -427,10 +406,8 @@ export const PreloadedTaskComp = ({
       listItem.id,
       listItem.type,
       dispatch,
-      executeTaskCommand,
       focusableItemKey,
       item,
-      taskId,
       taskSorting?.focusScope,
     ],
   );
@@ -444,14 +421,12 @@ export const PreloadedTaskComp = ({
             ? taskSorting.previousTaskId
             : taskSorting.nextTaskId;
         if (targetTaskId) {
-          void executeTaskCommand([taskId], () =>
-            dispatch(
-              reorderDailyEntry({
-                taskId,
-                targetTaskId,
-                edge: direction === "up" ? "top" : "bottom",
-              }),
-            ),
+          void dispatch(
+            reorderDailyEntry({
+              taskId,
+              targetTaskId,
+              edge: direction === "up" ? "top" : "bottom",
+            }),
           );
         }
         return;
@@ -502,7 +477,7 @@ export const PreloadedTaskComp = ({
           }),
         );
       if (isTask(item)) {
-        void executeTaskCommand([taskId], moveItem);
+        void moveItem();
       } else {
         void moveItem();
       }
@@ -525,7 +500,6 @@ export const PreloadedTaskComp = ({
       listItem.id,
       listItem.type,
       dispatch,
-      executeTaskCommand,
       focusableItemKey,
       item,
       taskSorting,
@@ -615,27 +589,16 @@ export const PreloadedTaskComp = ({
   const handleScheduleToday = useCallback(() => {
     if (!isTask(item)) return;
 
-    void executeTaskCommand([taskId], async () => {
-      const dailyList = await dispatch(
-        createDailyListIfNotPresent({ date: getDMY(date) }),
-      );
-      await dispatch(
-        addToDailyList({
-          taskId,
-          dailyListId: dailyList.id,
-          position: "append",
-        }),
-      );
-    });
-  }, [item, date, dispatch, executeTaskCommand, taskId]);
+    void dispatch(
+      scheduleTask({ taskId, date: getDMY(date), position: "append" }),
+    );
+  }, [item, date, dispatch, taskId]);
 
   const handleResetSchedule = useCallback(() => {
     if (!isTask(item)) return;
 
-    void executeTaskCommand([taskId], () =>
-      dispatch(removeFromDailyList({ taskId })),
-    );
-  }, [item, dispatch, executeTaskCommand, taskId]);
+    void dispatch(removeFromDailyList({ taskId }));
+  }, [item, dispatch, taskId]);
 
   const handleStashTask = useCallback(() => {
     if (
@@ -648,16 +611,14 @@ export const PreloadedTaskComp = ({
 
     const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
-    void executeTaskCommand([taskId], () =>
-      dispatch(
-        appHandleDrop({
-          id: STASH_ID,
-          modelType: stashType,
-          dropId: listItem.id,
-          dropModelType: listItem.type,
-          edge: "top",
-        }),
-      ),
+    void dispatch(
+      appHandleDrop({
+        id: STASH_ID,
+        modelType: stashType,
+        dropId: listItem.id,
+        dropModelType: listItem.type,
+        edge: "top",
+      }),
     );
 
     if (downKey) {
@@ -667,15 +628,7 @@ export const PreloadedTaskComp = ({
     } else {
       useFocusStore.getState().resetFocus();
     }
-  }, [
-    item,
-    listItem.id,
-    listItem.type,
-    dispatch,
-    executeTaskCommand,
-    focusableItemKey,
-    taskId,
-  ]);
+  }, [item, listItem.id, listItem.type, dispatch, focusableItemKey]);
 
   const handleConvertToTemplate = useCallback(() => {
     if (!isTask(item) || item.templateId) return;
@@ -810,9 +763,7 @@ export const PreloadedTaskComp = ({
       if (e.code === "Digit1" && noModifiers) {
         return runShortcutAction(() => {
           if (isTask(item)) {
-            void executeTaskCommand([taskId], () =>
-              dispatch(updateTask({ id: taskId, task: { nature: "red" } })),
-            );
+            void dispatch(updateTask({ id: taskId, task: { nature: "red" } }));
           } else if (isTaskTemplate(item)) {
             void dispatch(
               updateTemplate({
@@ -827,8 +778,8 @@ export const PreloadedTaskComp = ({
       } else if (e.code === "Digit2" && noModifiers) {
         return runShortcutAction(() => {
           if (isTask(item)) {
-            void executeTaskCommand([taskId], () =>
-              dispatch(updateTask({ id: taskId, task: { nature: "green" } })),
+            void dispatch(
+              updateTask({ id: taskId, task: { nature: "green" } }),
             );
           } else if (isTaskTemplate(item)) {
             void dispatch(
@@ -844,8 +795,8 @@ export const PreloadedTaskComp = ({
       } else if (e.code === "Digit3" && noModifiers) {
         return runShortcutAction(() => {
           if (isTask(item)) {
-            void executeTaskCommand([taskId], () =>
-              dispatch(updateTask({ id: taskId, task: { nature: "unknown" } })),
+            void dispatch(
+              updateTask({ id: taskId, task: { nature: "unknown" } }),
             );
           } else if (isTaskTemplate(item)) {
             void dispatch(
@@ -862,9 +813,7 @@ export const PreloadedTaskComp = ({
         return runShortcutAction(() => {
           const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
-          void executeTaskCommand([taskId], () =>
-            dispatch(deleteTasks({ ids: [taskId] })),
-          );
+          void dispatch(deleteTasks({ ids: [taskId] }));
 
           if (downKey) {
             useFocusStore.getState().focusByKey(downKey);
@@ -953,7 +902,6 @@ export const PreloadedTaskComp = ({
       listItem.id,
       listItem.type,
       dispatch,
-      executeTaskCommand,
       focusableItemKey,
       handleAddChecklistItem,
       handleAddSiblingTask,
@@ -1025,9 +973,7 @@ export const PreloadedTaskComp = ({
     setIsMoveModalOpen(false);
 
     if (isTask(item)) {
-      void executeTaskCommand([taskId], () =>
-        dispatch(moveTaskToProject({ taskId, projectId })),
-      );
+      void dispatch(moveTaskToProject({ taskId, projectId }));
     } else if (isTaskTemplate(item)) {
       void dispatch(
         moveTemplateToProject({ templateId: taskId, projectId: projectId }),
@@ -1444,7 +1390,7 @@ export const PreloadedTaskComp = ({
                     "line-through": isTask(item) && item.state === "done",
                   })}
                 >
-                  {item.title}
+                  {taskTitle}
                 </div>
               )}
             </div>

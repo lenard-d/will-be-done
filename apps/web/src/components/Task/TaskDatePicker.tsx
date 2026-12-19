@@ -10,12 +10,10 @@ import { Button } from "@/components/ui/button";
 import { X } from "lucide-react";
 import { useAsyncDispatch } from "@will-be-done/hyperdb/react";
 import {
-  addToDailyList,
-  createDailyListIfNotPresent,
   getDMY,
   removeFromDailyList,
+  scheduleTask,
 } from "@will-be-done/slices/space";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory.ts";
 
 interface TaskDatePickerProps {
   taskId: string;
@@ -40,29 +38,17 @@ export function TaskDatePicker({
   const isOpen = open ?? uncontrolledOpen;
   const setIsOpen = onOpenChange ?? setUncontrolledOpen;
   const dispatch = useAsyncDispatch();
-  const { executeTaskCommand } = useTaskCommandHistory();
 
   const handleDateSelect = (date: Date | undefined) => {
     if (!date) return;
 
-    void executeTaskCommand([taskId], async () => {
-      const dailyList = await dispatch(
-        createDailyListIfNotPresent({ date: getDMY(date) }),
-      );
-      await dispatch(
-        addToDailyList({
-          taskId,
-          dailyListId: dailyList.id,
-          position: "append",
-        }),
-      );
-    }).then(() => setIsOpen(false));
+    void dispatch(
+      scheduleTask({ taskId, date: getDMY(date), position: "append" }),
+    ).then(() => setIsOpen(false));
   };
 
   const handleClearDate = () => {
-    void executeTaskCommand([taskId], () =>
-      dispatch(removeFromDailyList({ taskId })),
-    );
+    void dispatch(removeFromDailyList({ taskId }));
     setIsOpen(false);
   };
 

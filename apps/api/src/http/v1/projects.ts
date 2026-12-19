@@ -1,12 +1,17 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { authenticateBearerToken } from "../../services/authentication";
+import { authenticateRequest } from "../../services/authentication";
 import { DatabaseAccessDeniedError } from "../../services/databaseAccess";
-import { ConflictError, ResourceNotFoundError } from "../../services/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  ResourceNotFoundError,
+} from "../../services/errors";
 import {
   createSpaceProject,
   deleteSpaceProject,
+  getSpaceProject,
   listSpaceProjects,
   moveSpaceProject,
   updateSpaceProject,
@@ -21,6 +26,7 @@ import {
   ProjectResponseSchema,
   UpdateProjectBodySchema,
 } from "../schemas";
+import { unauthorized } from "../errors";
 
 export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
   server.get(
@@ -38,12 +44,13 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
           400: ErrorResponseSchema,
           401: ErrorResponseSchema,
           403: ErrorResponseSchema,
+          404: ErrorResponseSchema,
           500: ErrorResponseSchema,
         },
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
 
       if (!user) {
         return reply.code(401).send({
@@ -53,24 +60,18 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
       }
 
       try {
-        const projects = listSpaceProjects({
+        const projects = await listSpaceProjects({
           spaceId: request.params.spaceId,
           userId: user.id,
         });
         return reply.code(200).send({ projects });
       } catch (error) {
-        if (error instanceof DatabaseAccessDeniedError) {
-          return reply.code(403).send({
-            code: "FORBIDDEN",
-            message: "You do not have access to this space",
-          });
-        }
-
-        request.log.error(error, "Failed to list projects");
-        return reply.code(500).send({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to list projects",
-        });
+        return sendProjectError(
+          request,
+          reply,
+          error,
+          "Failed to list projects",
+        );
       }
     },
   );
@@ -96,7 +97,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) {
         return reply.code(401).send({
           code: "UNAUTHORIZED",
@@ -104,7 +105,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
         });
       }
       try {
-        const project = createSpaceProject({
+        const project = await createSpaceProject({
           spaceId: request.params.spaceId,
           userId: user.id,
           ...request.body,
@@ -117,6 +118,42 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
           error,
           "Failed to create project",
         );
+      }
+    },
+  );
+
+  server.get(
+    "/spaces/:spaceId/projects/:projectId",
+    {
+      schema: {
+        operationId: "getProject",
+        summary: "Get a project",
+        tags: ["Projects"],
+        security: [{ bearerAuth: [] }],
+        params: ProjectParamsSchema,
+        response: {
+          200: ProjectResponseSchema,
+          400: ErrorResponseSchema,
+          401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
+          404: ErrorResponseSchema,
+          500: ErrorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = await authenticateRequest(request);
+      if (!user) return unauthorized(reply);
+
+      try {
+        const project = await getSpaceProject({
+          spaceId: request.params.spaceId,
+          projectId: request.params.projectId,
+          userId: user.id,
+        });
+        return reply.code(200).send({ project });
+      } catch (error) {
+        return sendProjectError(request, reply, error, "Failed to get project");
       }
     },
   );
@@ -143,7 +180,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) {
         return reply.code(401).send({
           code: "UNAUTHORIZED",
@@ -151,7 +188,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
         });
       }
       try {
-        const project = updateSpaceProject({
+        const project = await updateSpaceProject({
           spaceId: request.params.spaceId,
           projectId: request.params.projectId,
           userId: user.id,
@@ -190,7 +227,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) {
         return reply.code(401).send({
           code: "UNAUTHORIZED",
@@ -198,7 +235,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
         });
       }
       try {
-        deleteSpaceProject({
+        await deleteSpaceProject({
           spaceId: request.params.spaceId,
           projectId: request.params.projectId,
           userId: user.id,
@@ -237,7 +274,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) {
         return reply.code(401).send({
           code: "UNAUTHORIZED",
@@ -245,7 +282,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
         });
       }
       try {
-        const project = moveSpaceProject({
+        const project = await moveSpaceProject({
           spaceId: request.params.spaceId,
           projectId: request.params.projectId,
           userId: user.id,
@@ -264,7 +301,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (server) => {
   );
 };
 
-function sendProjectError(
+export function sendProjectError(
   request: FastifyRequest,
   reply: FastifyReply,
   error: unknown,
@@ -281,6 +318,11 @@ function sendProjectError(
   }
   if (error instanceof ConflictError) {
     return reply.code(409).send({ code: "CONFLICT", message: error.message });
+  }
+  if (error instanceof BadRequestError) {
+    return reply
+      .code(400)
+      .send({ code: "BAD_REQUEST", message: error.message });
   }
   request.log.error(error, fallbackMessage);
   return reply.code(500).send({

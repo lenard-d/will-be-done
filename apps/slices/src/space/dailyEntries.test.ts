@@ -56,6 +56,7 @@ function createDB({
     db.driver.insert(dailyEntriesTable.tableName, [
       {
         id: "A",
+        taskId: "A",
         type: "dailyEntry",
         dailyListId: "Monday",
         orderToken: "a0",
@@ -63,6 +64,7 @@ function createDB({
       },
       {
         id: "hidden",
+        taskId: "hidden",
         type: "dailyEntry",
         dailyListId: "Monday",
         orderToken: "a1",
@@ -70,6 +72,7 @@ function createDB({
       },
       {
         id: "B",
+        taskId: "B",
         type: "dailyEntry",
         dailyListId: "Monday",
         orderToken: "a2",
@@ -77,6 +80,7 @@ function createDB({
       },
       {
         id: "Tuesday",
+        taskId: "Tuesday",
         type: "dailyEntry",
         dailyListId: "Tuesday",
         orderToken: "a0",

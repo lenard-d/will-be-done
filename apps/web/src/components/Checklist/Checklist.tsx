@@ -36,7 +36,7 @@ import {
   createItemAfter,
   deleteItems,
   toggleChecklistItemState,
-  updateChecklistItemContent,
+  updateItem as updateChecklistItem,
 } from "@will-be-done/slices/space";
 import { DndModelData, isModelDNDData } from "@/lib/dnd/models";
 import { createElementDragPreview } from "@/lib/dnd/dragPreview";
@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { buildFocusKey, useFocusStore } from "@/store/focusSlice";
 import { useDebouncedPersistedDraft } from "@/hooks/useDebouncedPersistedDraft";
 import { focusChecklistItem } from "./focus";
+import { titleMarkdown, titleText } from "@/lib/plainTitle";
 
 export function CheckboxComp({
   checked,
@@ -159,7 +160,10 @@ const ChecklistItemComp = ({
         }
 
         await dispatch(
-          updateChecklistItemContent({ id: item.id, content: content }),
+          updateChecklistItem({
+            id: item.id,
+            item: { content: titleMarkdown(content) },
+          }),
         );
       })();
     },
@@ -170,7 +174,7 @@ const ChecklistItemComp = ({
     setDraft: setContent,
     flush: flushContent,
   } = useDebouncedPersistedDraft({
-    value: item.content,
+    value: titleText(item.content),
     persist: persistContent,
   });
   const isTextareaVisible = editTrigger === "always" || isEditing;

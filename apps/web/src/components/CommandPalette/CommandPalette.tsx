@@ -30,13 +30,11 @@ import {
 import {
   activeHabits,
   activeRoutines,
-  addToDailyList,
   allProjectsSorted,
   allTasksForDisplay,
   allTasks,
   stashEntryAllIds,
   archiveHabit,
-  createDailyListIfNotPresent,
   createProject,
   dailyEntryType,
   deleteHabits,
@@ -50,6 +48,7 @@ import {
   taskType,
   toggleHabitToday,
   toggleTaskState,
+  scheduleTask,
 } from "@will-be-done/slices/space";
 import {
   CommandDialog,
@@ -64,7 +63,6 @@ import { promptDialog } from "@/components/ui/prompt-dialog-service";
 import { isDemoMode, authUtils } from "@/lib/auth";
 import { useItemDetailsOpen } from "@/components/ItemDetails/ItemDetailsStore";
 import { parseColumnKey, useFocusStore } from "@/store/focusSlice";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory";
 import { useSpaceSettingsStore } from "@/components/SpaceSettings/spaceSettingsStore";
 import { useStashOpen } from "@/components/DaysBoard/StashStore";
 import { Route } from "@/routes/spaces.$spaceId";
@@ -87,6 +85,8 @@ import {
   FocusedTaskShortcutCommands,
   type TaskShortcutEvent,
 } from "./FocusedTaskShortcutCommands";
+import { titleText } from "@/lib/plainTitle";
+import { useHistoryReplay } from "@/hooks/useHistoryReplay";
 
 export const TOGGLE_SIDEBAR_EVENT = "wbd:toggle-sidebar";
 
@@ -325,8 +325,7 @@ export function CommandPalette() {
   const toggleStash = useStashOpen((state) => state.toggle);
   const toggleDetails = useItemDetailsOpen((state) => state.toggle);
   const setDetailsOpen = useItemDetailsOpen((state) => state.setOpen);
-  const { executeTaskCommand, undoTaskCommand, redoTaskCommand } =
-    useTaskCommandHistory();
+  const { undoTaskCommand, redoTaskCommand } = useHistoryReplay();
 
   const runShortcut = useCallback(
     (shortcut: TaskShortcutEvent) => {
@@ -442,52 +441,41 @@ export function CommandPalette() {
   const toggleFocusedTask = useCallback(() => {
     if (!focusedTask) return;
     setOpen(false);
-    void executeTaskCommand([focusedTask.id], () =>
-      dispatch(toggleTaskState({ taskId: focusedTask.id })),
-    );
-  }, [dispatch, executeTaskCommand, focusedTask]);
+    void dispatch(toggleTaskState({ taskId: focusedTask.id }));
+  }, [dispatch, focusedTask]);
 
   const scheduleFocusedTaskToday = useCallback(() => {
     if (!focusedTask) return;
     setOpen(false);
-    void executeTaskCommand([focusedTask.id], async () => {
-      const dailyList = await dispatch(
-        createDailyListIfNotPresent({ date: getDMY(new Date()) }),
-      );
-      await dispatch(
-        addToDailyList({
-          taskId: focusedTask.id,
-          dailyListId: dailyList.id,
-          position: "append",
-        }),
-      );
-    });
-  }, [dispatch, executeTaskCommand, focusedTask]);
+    void dispatch(
+      scheduleTask({
+        taskId: focusedTask.id,
+        date: getDMY(new Date()),
+        position: "append",
+      }),
+    );
+  }, [dispatch, focusedTask]);
 
   const moveFocusedTask = useCallback(
     (projectId: string) => {
       if (!focusedTask) return;
       setOpen(false);
-      void executeTaskCommand([focusedTask.id], () =>
-        dispatch(moveTaskToProject({ taskId: focusedTask.id, projectId })),
-      );
+      void dispatch(moveTaskToProject({ taskId: focusedTask.id, projectId }));
     },
-    [dispatch, executeTaskCommand, focusedTask],
+    [dispatch, focusedTask],
   );
 
   const deleteFocusedTask = useCallback(() => {
     if (
       !focusedTask ||
-      !window.confirm(`Permanently delete "${focusedTask.title}"?`)
+      !window.confirm(`Permanently delete "${titleText(focusedTask.title)}"?`)
     ) {
       return;
     }
     setOpen(false);
-    void executeTaskCommand([focusedTask.id], () =>
-      dispatch(deleteTasks({ ids: [focusedTask.id] })),
-    );
+    void dispatch(deleteTasks({ ids: [focusedTask.id] }));
     useFocusStore.getState().resetFocus();
-  }, [dispatch, executeTaskCommand, focusedTask]);
+  }, [dispatch, focusedTask]);
 
   const toggleFocusedHabit = useCallback(() => {
     if (!focusedHabit) return;
@@ -658,7 +646,7 @@ export function CommandPalette() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">
-                      {item.title || "Untitled task"}
+                      {titleText(item.title) || "Untitled task"}
                     </span>
                     <span className="block truncate text-xs text-content-tinted">
                       {project.title}
@@ -677,7 +665,7 @@ export function CommandPalette() {
           </CommandGroup>
         )}
         {focusedTask && (
-          <CommandGroup heading={`Task · ${focusedTask.title}`}>
+          <CommandGroup heading={`Task · ${titleText(focusedTask.title)}`}>
             <FocusedTaskShortcutCommands
               task={focusedTask}
               isScheduled={focusedTaskIsScheduled}

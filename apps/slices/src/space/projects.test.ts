@@ -1,17 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   DB,
   SubscribableDB,
+  createAction,
   createSelector,
+  deleteRows,
+  selectFrom,
+  upsert,
   execSync,
   selectSync,
   syncDispatch,
+  type SelectorGenerator,
 } from "@will-be-done/hyperdb";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import { dbIdTrait } from "../traits";
 import { appCanDrop, appHandleDrop } from "./app";
-import { addToDailyList } from "./dailyEntries";
-import { addToStash, stashEntryById } from "./stashEntries";
+import {
+  addToDailyList,
+  deleteDailyEntriesByTaskIds,
+  removeFromDailyList,
+  scheduleTask,
+} from "./dailyEntries";
+import { addToStash, stashEntryByTaskId } from "./stashEntries";
 import { createDailyList } from "./dailyLists";
 import {
   createProject as createProjectAction,
@@ -21,7 +31,9 @@ import {
   overdueTasksCountExceptDailiesCount,
 } from "./projects";
 import {
+  dailyTaskCountsInRange,
   installProjectTaskStatsHooks,
+  migrateDailyTaskCounts,
   migrateProjectSectionTaskStats,
   migrateScheduledTodoTasks,
   projectTasksCount,
@@ -37,13 +49,16 @@ import {
 import { projectSectionItemIds } from "./projectSectionItems";
 import { taskById, updateTask } from "./tasks";
 import {
+  DailyEntry,
   DailyList,
   dailyListsTable,
+  dailyTaskCountsTable,
   Project,
   projectSectionsTable,
   projectSectionTaskStatsTable,
   ProjectSection,
   projectsTable,
+  projectFoldersTable,
   scheduledTodoTasksTable,
   spaceMigrationsTable,
   stashEntryType,
@@ -52,13 +67,14 @@ import {
   dailyEntriesTable,
   tasksTable,
   taskTemplatesTable,
+  notesTable,
 } from "./tables";
 
 const selector = createSelector();
 
 function runSelector<T>(
   db: DB | SubscribableDB,
-  handler: () => Generator<unknown, T, unknown>,
+  handler: () => SelectorGenerator<T>,
   _deps: unknown[],
 ): T {
   const testSelector = selector({
@@ -77,14 +93,17 @@ function createDB() {
   execSync(
     db.loadTables([
       dailyListsTable,
+      dailyTaskCountsTable,
       projectSectionsTable,
       projectSectionTaskStatsTable,
       projectsTable,
+      projectFoldersTable,
       scheduledTodoTasksTable,
       spaceMigrationsTable,
       stashEntriesTable,
       dailyEntriesTable,
       taskTemplatesTable,
+      notesTable,
       tasksTable,
     ]),
   );
@@ -449,6 +468,135 @@ describe("project task stats cache", () => {
   });
 });
 
+describe("daily task counts cache", () => {
+  const counts = (db: DB | SubscribableDB) =>
+    runSelector(
+      db,
+      function* () {
+        return yield* dailyTaskCountsInRange({
+          from: "2026-04-01",
+          to: "2026-04-30",
+        });
+      },
+      [],
+    );
+  const schedule = (db: DB | SubscribableDB, taskId: string, date: string) =>
+    syncDispatch(db, scheduleTask({ taskId, date, position: "append" }));
+  const action = createAction();
+
+  it("counts scheduled tasks on their day as they change", () => {
+    const db = createDBWithTaskStatsHooks();
+    const { section } = createProject(db);
+    const [a, b, c] = ["count-a", "count-b", "count-c"].map((id) =>
+      createTask(db, section.id, id),
+    );
+    schedule(db, a.id, "2026-04-18");
+    schedule(db, b.id, "2026-04-18");
+    schedule(db, c.id, "2026-04-19");
+    expect(counts(db)).toEqual([
+      { id: "2026-04-18", todo: 2, done: 0 },
+      { id: "2026-04-19", todo: 1, done: 0 },
+    ]);
+
+    syncDispatch(db, updateTask({ id: b.id, task: { state: "done" } }));
+    expect(counts(db)).toEqual([
+      { id: "2026-04-18", todo: 1, done: 1 },
+      { id: "2026-04-19", todo: 1, done: 0 },
+    ]);
+
+    // Moved: the emptied day loses its row.
+    schedule(db, c.id, "2026-04-18");
+    expect(counts(db)).toEqual([{ id: "2026-04-18", todo: 2, done: 1 }]);
+
+    syncDispatch(db, removeFromDailyList({ taskId: a.id }));
+    // As deleteTasks does: the task row, then its entries.
+    syncDispatch(
+      db,
+      action({
+        name: "deleteTaskRow",
+        args: {},
+        handler: function* () {
+          yield* deleteRows(tasksTable, [b.id]);
+          yield* deleteDailyEntriesByTaskIds({ taskIds: [b.id] });
+        },
+      })({}),
+    );
+    expect(counts(db)).toEqual([{ id: "2026-04-18", todo: 1, done: 0 }]);
+
+    syncDispatch(db, updateTask({ id: c.id, task: { state: "done" } }));
+    syncDispatch(db, updateTask({ id: c.id, task: { state: "todo" } }));
+    expect(counts(db)).toEqual([{ id: "2026-04-18", todo: 1, done: 0 }]);
+  });
+
+  it("leaves counts alone when a task's title changes", () => {
+    const db = createDBWithTaskStatsHooks();
+    const { section } = createProject(db);
+    const task = createTask(db, section.id, "count-title");
+    schedule(db, task.id, "2026-04-18");
+
+    let countWrites = 0;
+    db.afterChange(function* (_db, table) {
+      if (table === dailyTaskCountsTable) countWrites += 1;
+    });
+    syncDispatch(db, updateTask({ id: task.id, task: { title: "Renamed" } }));
+
+    expect(countWrites).toBe(0);
+    expect(counts(db)).toEqual([{ id: "2026-04-18", todo: 1, done: 0 }]);
+  });
+
+  it("stays exact when the same change is applied twice", () => {
+    const db = createDBWithTaskStatsHooks();
+    const { section } = createProject(db);
+    const task = createTask(db, section.id, "count-twice");
+    schedule(db, task.id, "2026-04-18");
+    const target = syncDispatch(
+      db,
+      createDailyList({ dailyList: { date: "2026-04-19" } }),
+    ) as DailyList;
+    const entry = runSelector(
+      db,
+      function* () {
+        return (yield* selectFrom(dailyEntriesTable, "byTaskId")
+          .where((q) => q.eq("taskId", task.id))
+          .first()) as DailyEntry;
+      },
+      [],
+    );
+    const moveEntry = action({
+      name: "moveEntryAsSyncWould",
+      args: {},
+      handler: function* () {
+        yield* upsert(dailyEntriesTable, [
+          { ...entry, dailyListId: target.id },
+        ]);
+      },
+    });
+
+    syncDispatch(db, moveEntry({}));
+    syncDispatch(db, moveEntry({}));
+
+    expect(counts(db)).toEqual([{ id: "2026-04-19", todo: 1, done: 0 }]);
+  });
+
+  it("migrates counts once from existing entries", () => {
+    const db = createDB();
+    const { section } = createProject(db);
+    const todo = createTask(db, section.id, "migrate-todo");
+    const done = createTask(db, section.id, "migrate-done");
+    syncDispatch(db, updateTask({ id: done.id, task: { state: "done" } }));
+    schedule(db, todo.id, "2026-04-18");
+    schedule(db, done.id, "2026-04-18");
+
+    syncDispatch(db, migrateDailyTaskCounts({}));
+    expect(counts(db)).toEqual([{ id: "2026-04-18", todo: 1, done: 1 }]);
+
+    // Without hooks only the migration writes counts, and it runs once.
+    schedule(db, createTask(db, section.id, "migrate-later").id, "2026-04-18");
+    syncDispatch(db, migrateDailyTaskCounts({}));
+    expect(counts(db)).toEqual([{ id: "2026-04-18", todo: 1, done: 1 }]);
+  });
+});
+
 describe("moving stashed tasks through app drops", () => {
   it("treats a stash entry dropped on a project task as its task and removes it from stash", () => {
     const db = createDB();
@@ -463,6 +611,13 @@ describe("moving stashed tasks through app drops", () => {
         position: "append",
       }),
     );
+    const stashEntryId = runSelector<string>(
+      db,
+      function* () {
+        return (yield* stashEntryByTaskId({ taskId: stashedTask.id }))!.id;
+      },
+      [],
+    );
 
     const canDrop = runSelector<boolean>(
       db,
@@ -470,7 +625,7 @@ describe("moving stashed tasks through app drops", () => {
         return yield* appCanDrop({
           id: targetTask.id,
           modelType: targetTask.type,
-          dropId: stashedTask.id,
+          dropId: stashEntryId,
           dropModelType: stashEntryType,
         });
       },
@@ -483,7 +638,7 @@ describe("moving stashed tasks through app drops", () => {
       appHandleDrop({
         id: targetTask.id,
         modelType: targetTask.type,
-        dropId: stashedTask.id,
+        dropId: stashEntryId,
         dropModelType: stashEntryType,
         edge: "top",
       }),
@@ -501,7 +656,7 @@ describe("moving stashed tasks through app drops", () => {
     const stashEntry = runSelector(
       db,
       function* () {
-        return yield* stashEntryById({ id: stashedTask.id });
+        return yield* stashEntryByTaskId({ taskId: stashedTask.id });
       },
       [],
     );
@@ -536,6 +691,13 @@ describe("moving stashed tasks through app drops", () => {
         position: "append",
       }),
     );
+    const stashEntryId = runSelector<string>(
+      db,
+      function* () {
+        return (yield* stashEntryByTaskId({ taskId: stashedTask.id }))!.id;
+      },
+      [],
+    );
 
     const canDrop = runSelector<boolean>(
       db,
@@ -543,7 +705,7 @@ describe("moving stashed tasks through app drops", () => {
         return yield* appCanDrop({
           id: targetSection.id,
           modelType: targetSection.type,
-          dropId: stashedTask.id,
+          dropId: stashEntryId,
           dropModelType: stashEntryType,
         });
       },
@@ -556,7 +718,7 @@ describe("moving stashed tasks through app drops", () => {
       appHandleDrop({
         id: targetSection.id,
         modelType: targetSection.type,
-        dropId: stashedTask.id,
+        dropId: stashEntryId,
         dropModelType: stashEntryType,
         edge: "bottom",
       }),
@@ -572,7 +734,7 @@ describe("moving stashed tasks through app drops", () => {
     const stashEntry = runSelector(
       db,
       function* () {
-        return yield* stashEntryById({ id: stashedTask.id });
+        return yield* stashEntryByTaskId({ taskId: stashedTask.id });
       },
       [],
     );
@@ -609,6 +771,13 @@ describe("moving stashed tasks through app drops", () => {
         position: "append",
       }),
     );
+    const stashEntryId = runSelector<string>(
+      db,
+      function* () {
+        return (yield* stashEntryByTaskId({ taskId: stashedTask.id }))!.id;
+      },
+      [],
+    );
 
     const canDrop = runSelector<boolean>(
       db,
@@ -616,7 +785,7 @@ describe("moving stashed tasks through app drops", () => {
         return yield* appCanDrop({
           id: targetProject.id,
           modelType: targetProject.type,
-          dropId: stashedTask.id,
+          dropId: stashEntryId,
           dropModelType: stashEntryType,
         });
       },
@@ -629,7 +798,7 @@ describe("moving stashed tasks through app drops", () => {
       appHandleDrop({
         id: targetProject.id,
         modelType: targetProject.type,
-        dropId: stashedTask.id,
+        dropId: stashEntryId,
         dropModelType: stashEntryType,
         edge: "bottom",
       }),
@@ -645,7 +814,7 @@ describe("moving stashed tasks through app drops", () => {
     const stashEntry = runSelector(
       db,
       function* () {
-        return yield* stashEntryById({ id: stashedTask.id });
+        return yield* stashEntryByTaskId({ taskId: stashedTask.id });
       },
       [],
     );
@@ -662,6 +831,78 @@ describe("moving stashed tasks through app drops", () => {
     expect(movedTask?.projectSectionId).toBe(targetSection.id);
     expect(targetTaskIds).toEqual([targetTask.id, stashedTask.id]);
     expect(stashEntry).toBeUndefined();
+  });
+});
+
+describe("reordering project sections through app drops", () => {
+  function sectionIds(db: DB, projectId: string) {
+    return runSelector<string[]>(
+      db,
+      function* () {
+        return (yield* projectSectionsByProjectId({ projectId })).map(
+          (section) => section.id,
+        );
+      },
+      [],
+    );
+  }
+
+  function dropSection(
+    db: DB,
+    target: string,
+    dropped: string,
+    edge: "top" | "bottom",
+  ) {
+    syncDispatch(
+      db,
+      appHandleDrop({
+        id: target,
+        modelType: "projectSection",
+        dropId: dropped,
+        dropModelType: "projectSection",
+        edge,
+      }),
+    );
+  }
+
+  it("places the dropped section before or after the target", () => {
+    const db = createDB();
+    const { project } = createProject(db);
+    for (const id of ["b", "c"]) {
+      syncDispatch(
+        db,
+        createProjectSection({
+          sectionDraft: { id, projectId: project.id, title: id },
+          position: "append",
+        }),
+      );
+    }
+    const [a, b, c] = sectionIds(db, project.id).slice(-3);
+    const rest = sectionIds(db, project.id).slice(0, -3);
+
+    dropSection(db, a, c, "top");
+    expect(sectionIds(db, project.id)).toEqual([...rest, c, a, b]);
+
+    dropSection(db, b, c, "bottom");
+    expect(sectionIds(db, project.id)).toEqual([...rest, a, b, c]);
+
+    dropSection(db, a, b, "bottom");
+    expect(sectionIds(db, project.id)).toEqual([...rest, a, b, c]);
+  });
+
+  it("ignores a section dropped onto another project's section", () => {
+    const db = createDB();
+    const { project: first, section: firstSection } = createProject(db);
+    const { project: second, section: secondSection } = createProject(db, {
+      id: "project-2",
+    });
+    const before = [sectionIds(db, first.id), sectionIds(db, second.id)];
+
+    dropSection(db, firstSection.id, secondSection.id, "top");
+
+    expect([sectionIds(db, first.id), sectionIds(db, second.id)]).toEqual(
+      before,
+    );
   });
 });
 
@@ -807,5 +1048,54 @@ describe("project stash-aware timeline counts", () => {
 
     expect(existingCount).toBe(2);
     expect(stashAwareCount).toBe(1);
+  });
+});
+
+describe("overdueTasksCountExceptDailiesCount timezone correctness", () => {
+  const originalTZ = process.env.TZ;
+
+  afterEach(() => {
+    if (originalTZ === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTZ;
+    }
+  });
+
+  it("does not count a task scheduled for today as overdue in a timezone behind UTC", () => {
+    process.env.TZ = "America/Los_Angeles";
+
+    const db = createDB();
+    const { project, section } = createProject(db);
+    const todayTask = createTask(db, section.id, "today-task");
+
+    const todayList = syncDispatch(
+      db,
+      createDailyList({ dailyList: { date: "2026-09-10" } }),
+    ) as DailyList;
+    syncDispatch(
+      db,
+      addToDailyList({
+        taskId: todayTask.id,
+        dailyListId: todayList.id,
+        position: "append",
+      }),
+    );
+
+    // "now" is local Sep 10 2026, 09:00 - the same calendar day as the list.
+    const currentDate = new Date(2026, 8, 10, 9, 0);
+    const overdueCount = runSelector<number>(
+      db,
+      function* () {
+        return yield* overdueTasksCountExceptDailiesCount({
+          projectId: project.id,
+          exceptDailyListIds: [],
+          currentDate: currentDate.getTime(),
+        });
+      },
+      [],
+    );
+
+    expect(overdueCount).toBe(0);
   });
 });

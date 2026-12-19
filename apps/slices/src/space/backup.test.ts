@@ -8,6 +8,7 @@ import {
   syncDispatch,
 } from "@will-be-done/hyperdb";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
+import { createDailyList, dailyListById } from "./dailyLists";
 import {
   getSpaceBackup,
   loadSpaceBackup,
@@ -40,7 +41,8 @@ const seedDailyEntry = action({
     yield* insert(dailyEntriesTable, [
       {
         type: "dailyEntry",
-        id: "task-1",
+        id: "entry-1",
+        taskId: "task-1",
         dailyListId: "list-1",
         orderToken: "a",
         createdAt: 1,
@@ -50,6 +52,138 @@ const seedDailyEntry = action({
 });
 
 describe("space backup compatibility", () => {
+  it("roundtrips task and template nature without changing it", () => {
+    const source = new DB(new BptreeInmemDriver(), {
+      traits: [dbIdTrait("space", "a0000000-0000-4000-8000-000000000001")],
+    });
+    execSync(source.loadTables(registeredSpaceSyncableTables));
+    const backup: Backup = {
+      ...baseBackup,
+      projects: [
+        {
+          id: "project-1",
+          title: "Project",
+          icon: "",
+          isInbox: false,
+          orderToken: "a",
+          createdAt: 1,
+        },
+      ],
+      projectSections: [
+        {
+          id: "section-1",
+          title: "Section",
+          projectId: "project-1",
+          orderToken: "a",
+          createdAt: 1,
+        },
+      ],
+      tasks: [
+        {
+          id: "task-1",
+          title: "Red task",
+          state: "todo",
+          projectSectionId: "section-1",
+          orderToken: "a",
+          lastToggledAt: 1,
+          createdAt: 1,
+          nature: "red",
+          templateId: null,
+          templateDate: null,
+        },
+      ],
+      taskTemplates: [
+        {
+          id: "template-1",
+          title: "Green template",
+          orderToken: "a",
+          repeatRule: "FREQ=DAILY",
+          repeatRuleDtStart: 1,
+          createdAt: 1,
+          lastGeneratedAt: 1,
+          projectSectionId: "section-1",
+          nature: "green",
+        },
+      ],
+    };
+
+    syncDispatch(source, loadSpaceBackup({ backup }));
+    const exported = selectSync(source, { selector: getSpaceBackup, args: {} });
+    const restored = new DB(new BptreeInmemDriver(), {
+      traits: [dbIdTrait("space", "a0000000-0000-4000-8000-000000000002")],
+    });
+    execSync(restored.loadTables(registeredSpaceSyncableTables));
+    syncDispatch(restored, loadSpaceBackup({ backup: exported }));
+    const roundtripped = selectSync(restored, {
+      selector: getSpaceBackup,
+      args: {},
+    });
+
+    expect(roundtripped.tasks[0]?.nature).toBe("red");
+    expect(roundtripped.taskTemplates[0]?.nature).toBe("green");
+  });
+
+  it("preserves DailyLists omitted from a replacement backup", () => {
+    const db = new DB(new BptreeInmemDriver(), {
+      traits: [dbIdTrait("space", "a0000000-0000-4000-8000-000000000001")],
+    });
+    execSync(db.loadTables(registeredSpaceSyncableTables));
+    const dailyList = syncDispatch(
+      db,
+      createDailyList({ dailyList: { date: "2026-07-23" } }),
+    );
+
+    syncDispatch(
+      db,
+      loadSpaceBackup({
+        backup: {
+          ...baseBackup,
+          projectSections: [],
+          tasks: [],
+          taskTemplates: [],
+        },
+      }),
+    );
+
+    expect(
+      selectSync(db, {
+        selector: dailyListById,
+        args: { id: dailyList.id },
+      }),
+    ).toEqual(dailyList);
+  });
+
+  it("upserts canonical DailyLists already present during backup load", () => {
+    const db = new DB(new BptreeInmemDriver(), {
+      traits: [dbIdTrait("space", "a0000000-0000-4000-8000-000000000001")],
+    });
+    execSync(db.loadTables(registeredSpaceSyncableTables));
+    const dailyList = syncDispatch(
+      db,
+      createDailyList({ dailyList: { date: "2026-07-23" } }),
+    );
+
+    syncDispatch(
+      db,
+      loadSpaceBackup({
+        backup: {
+          ...baseBackup,
+          projectSections: [],
+          tasks: [],
+          taskTemplates: [],
+          dailyLists: [{ id: "backup-list-id", date: dailyList.date }],
+        },
+      }),
+    );
+
+    expect(
+      selectSync(db, {
+        selector: dailyListById,
+        args: { id: dailyList.id },
+      }),
+    ).toEqual(dailyList);
+  });
+
   it("normalizes the legacy category shape", () => {
     const normalized = normalizeSpaceBackup({
       ...baseBackup,
@@ -166,6 +300,7 @@ describe("space backup compatibility", () => {
               id: "project-1",
               title: "Project",
               icon: "",
+              color: "teal",
               isInbox: false,
               orderToken: "a",
               createdAt: 1,
@@ -238,14 +373,17 @@ describe("space backup compatibility", () => {
 
     const restored = selectSync(db, { selector: getSpaceBackup, args: {} });
 
+    expect(restored.projects).toEqual([
+      expect.objectContaining({ id: "project-1", color: "teal" }),
+    ]);
     expect(restored.dailyEntries).toEqual([
       expect.objectContaining({
-        id: "task-1",
+        taskId: "task-1",
         orderToken: "latest",
         createdAt: 20,
       }),
       expect.objectContaining({
-        id: "task-2",
+        taskId: "task-2",
         orderToken: "canonical",
         createdAt: 15,
       }),
@@ -261,7 +399,8 @@ describe("space backup compatibility", () => {
 
     expect(backup.dailyEntries).toEqual([
       {
-        id: "task-1",
+        id: "entry-1",
+        taskId: "task-1",
         listId: "list-1",
         orderToken: "a",
         createdAt: 1,
@@ -270,74 +409,41 @@ describe("space backup compatibility", () => {
     expect(backup).not.toHaveProperty("dailyListProjections");
   });
 
-  it("roundtrips task and template nature without changing it", () => {
-    const source = new DB(new BptreeInmemDriver(), {
+  it("round-trips notes and loads backups without them", () => {
+    const db = new DB(new BptreeInmemDriver(), {
       traits: [dbIdTrait("space", "a0000000-0000-4000-8000-000000000001")],
     });
-    execSync(source.loadTables(registeredSpaceSyncableTables));
-    const backup: Backup = {
+    execSync(db.loadTables(registeredSpaceSyncableTables));
+    const section = {
+      id: "section-1",
+      title: "Section",
+      projectId: "project-1",
+      createdAt: 1,
+      orderToken: "a",
+    };
+    const note = {
+      id: "note-1",
+      title: "Note",
+      content: "Body",
+      projectSectionId: section.id,
+      orderToken: "a",
+      createdAt: 2,
+    };
+    const backup = {
       ...baseBackup,
-      projects: [
-        {
-          id: "project-1",
-          title: "Project",
-          icon: "",
-          isInbox: false,
-          orderToken: "a",
-          createdAt: 1,
-        },
-      ],
-      projectSections: [
-        {
-          id: "section-1",
-          title: "Section",
-          projectId: "project-1",
-          orderToken: "a",
-          createdAt: 1,
-        },
-      ],
-      tasks: [
-        {
-          id: "task-1",
-          title: "Red task",
-          state: "todo",
-          projectSectionId: "section-1",
-          orderToken: "a",
-          lastToggledAt: 1,
-          createdAt: 1,
-          nature: "red",
-          templateId: null,
-          templateDate: null,
-        },
-      ],
-      taskTemplates: [
-        {
-          id: "template-1",
-          title: "Green template",
-          orderToken: "a",
-          repeatRule: "FREQ=DAILY",
-          repeatRuleDtStart: 1,
-          createdAt: 1,
-          lastGeneratedAt: 1,
-          projectSectionId: "section-1",
-          nature: "green",
-        },
-      ],
+      projectSections: [section],
+      tasks: [],
+      taskTemplates: [],
     };
 
-    syncDispatch(source, loadSpaceBackup({ backup }));
-    const exported = selectSync(source, { selector: getSpaceBackup, args: {} });
-    const restored = new DB(new BptreeInmemDriver(), {
-      traits: [dbIdTrait("space", "a0000000-0000-4000-8000-000000000002")],
-    });
-    execSync(restored.loadTables(registeredSpaceSyncableTables));
-    syncDispatch(restored, loadSpaceBackup({ backup: exported }));
-    const roundtripped = selectSync(restored, {
-      selector: getSpaceBackup,
-      args: {},
-    });
+    syncDispatch(db, loadSpaceBackup({ backup: { ...backup, notes: [note] } }));
+    expect(
+      selectSync(db, { selector: getSpaceBackup, args: {} }).notes,
+    ).toEqual([note]);
 
-    expect(roundtripped.tasks[0]?.nature).toBe("red");
-    expect(roundtripped.taskTemplates[0]?.nature).toBe("green");
+    syncDispatch(db, loadSpaceBackup({ backup }));
+    expect(
+      selectSync(db, { selector: getSpaceBackup, args: {} }).notes,
+    ).toEqual([]);
   });
 });

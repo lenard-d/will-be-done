@@ -4,6 +4,8 @@ import {
   type SubscribableDB,
   upsert,
   v,
+  type SelectorGenerator,
+  type ActionGenerator,
 } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
 import {
@@ -14,7 +16,9 @@ import {
   type Task,
   type DailyEntry,
   type DailyList,
+  type DailyTaskCounts,
   dailyListsTable,
+  dailyTaskCountsTable,
   projectSectionsTable,
   projectSectionTaskStatsTable,
   projectsTable,
@@ -24,11 +28,13 @@ import {
   tasksTable,
 } from "./tables";
 import { projectSectionsByProjectId } from "./projectSections";
+import { tasksByIds } from "./tasks";
 import { dailyDateFormat } from "./utils";
 import { parse } from "date-fns";
 
 const projectSectionTaskStatsMigrationId = "project-section-task-stats-v1";
 const scheduledTodoTasksMigrationId = "scheduled-todo-tasks-project-section-v1";
+const dailyTaskCountsMigrationId = "daily-task-counts-v1";
 
 const emptyProjectSectionTaskStats = (id: string): ProjectSectionTaskStats => ({
   id,
@@ -66,7 +72,7 @@ function getScheduledAt(dailyList: DailyList): number {
 
 function* refreshScheduledTodoTasks(
   taskIds: Iterable<string>,
-): Generator<unknown, void, unknown> {
+): ActionGenerator<void> {
   const uniqueTaskIds = [...new Set(taskIds)];
   if (uniqueTaskIds.length === 0) return;
 
@@ -75,11 +81,11 @@ function* refreshScheduledTodoTasks(
   );
   const taskById = new Map((tasks as Task[]).map((task) => [task.id, task]));
 
-  const entries = yield* selectFrom(dailyEntriesTable, "byId").where((q) =>
-    uniqueTaskIds.map((id) => q.eq("id", id)),
+  const entries = yield* selectFrom(dailyEntriesTable, "byTaskId").where((q) =>
+    uniqueTaskIds.map((id) => q.eq("taskId", id)),
   );
   const dailyEntryMapByTaskId = new Map(
-    (entries as DailyEntry[]).map((entry) => [entry.id, entry]),
+    (entries as DailyEntry[]).map((entry) => [entry.taskId, entry]),
   );
   const dailyListIds = [
     ...new Set((entries as DailyEntry[]).map((entry) => entry.dailyListId)),
@@ -123,7 +129,7 @@ function* refreshScheduledTodoTasks(
 
 function* refreshScheduledTodoTasksForDailyLists(
   dailyListIds: Iterable<string>,
-): Generator<unknown, void, unknown> {
+): ActionGenerator<void> {
   const uniqueDailyListIds = [...new Set(dailyListIds)];
   if (uniqueDailyListIds.length === 0) return;
 
@@ -135,18 +141,157 @@ function* refreshScheduledTodoTasksForDailyLists(
   );
 
   yield* refreshScheduledTodoTasks(
-    (entries as DailyEntry[]).map((entry) => entry.id),
+    (entries as DailyEntry[]).map((entry) => entry.taskId),
   );
 }
+
+function countTasksByDate(
+  dates: Iterable<string>,
+  dailyLists: DailyList[],
+  entries: DailyEntry[],
+  tasks: Task[],
+): Map<string, DailyTaskCounts> {
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const dateByListId = new Map(dailyLists.map((list) => [list.id, list.date]));
+  const counts = new Map<string, DailyTaskCounts>();
+  for (const id of dates) counts.set(id, { id, todo: 0, done: 0 });
+  for (const entry of entries) {
+    const task = taskById.get(entry.taskId);
+    const date = dateByListId.get(entry.dailyListId);
+    if (task && date) counts.get(date)![task.state] += 1;
+  }
+  return counts;
+}
+
+// Recounts the given "yyyy-MM-dd" dates from their entries and tasks, so
+// applying a change twice leaves the counts exact.
+function* refreshDailyTaskCounts(
+  dates: Iterable<string>,
+): ActionGenerator<void> {
+  const uniqueDates = [...new Set(dates)];
+  if (uniqueDates.length === 0) return;
+
+  const dailyLists = (yield* selectFrom(dailyListsTable, "byDate").where((q) =>
+    uniqueDates.map((date) => q.eq("date", date)),
+  )) as DailyList[];
+  const entries: DailyEntry[] =
+    dailyLists.length > 0
+      ? yield* selectFrom(dailyEntriesTable, "byDailyListIdTokenOrdered").where(
+          (q) => dailyLists.map((list) => q.eq("dailyListId", list.id)),
+        )
+      : [];
+  const tasks: Task[] =
+    entries.length > 0
+      ? yield* selectFrom(tasksTable, "byId").where((q) =>
+          entries.map((entry) => q.eq("id", entry.taskId)),
+        )
+      : [];
+  const counts = countTasksByDate(uniqueDates, dailyLists, entries, tasks);
+
+  const existing = (yield* selectFrom(dailyTaskCountsTable, "byId").where((q) =>
+    uniqueDates.map((id) => q.eq("id", id)),
+  )) as DailyTaskCounts[];
+  const existingById = new Map(existing.map((row) => [row.id, row]));
+
+  const changed: DailyTaskCounts[] = [];
+  const emptied: string[] = [];
+  for (const row of counts.values()) {
+    const old = existingById.get(row.id);
+    if (row.todo + row.done === 0) {
+      if (old) emptied.push(row.id);
+    } else if (old?.todo !== row.todo || old.done !== row.done) {
+      changed.push(row);
+    }
+  }
+  if (changed.length > 0) yield* upsert(dailyTaskCountsTable, changed);
+  if (emptied.length > 0) yield* deleteRows(dailyTaskCountsTable, emptied);
+}
+
+// A change op's row before and after it.
+function rowsOfOp<T>(op: object): [T | undefined, T | undefined] {
+  return [
+    ("oldValue" in op ? op.oldValue : undefined) as T | undefined,
+    ("newValue" in op ? op.newValue : undefined) as T | undefined,
+  ];
+}
+
+function* datesOfDailyLists(
+  dailyListIds: Iterable<string>,
+): ActionGenerator<string[]> {
+  const ids = [...new Set(dailyListIds)];
+  if (ids.length === 0) return [];
+  const lists = (yield* selectFrom(dailyListsTable, "byId").where((q) =>
+    ids.map((id) => q.eq("id", id)),
+  )) as DailyList[];
+  return lists.map((list) => list.date);
+}
+
+export const rebuildDailyTaskCounts = action({
+  name: "rebuildDailyTaskCounts",
+  args: {},
+  handler: function* rebuildDailyTaskCounts(): ActionGenerator<void> {
+    const existing = yield* selectFrom(dailyTaskCountsTable, "byIds");
+    if (existing.length > 0) {
+      yield* deleteRows(
+        dailyTaskCountsTable,
+        existing.map((row) => row.id),
+      );
+    }
+
+    // Whole-table scans: one OR per row would exceed SQLite's bound
+    // parameter limit in large spaces.
+    const dailyLists = (yield* selectFrom(
+      dailyListsTable,
+      "byIds",
+    )) as DailyList[];
+    const entries = (yield* selectFrom(
+      dailyEntriesTable,
+      "byIds",
+    )) as DailyEntry[];
+    const tasks = (yield* selectFrom(tasksTable, "byIds")) as Task[];
+    const rows = [
+      ...countTasksByDate(
+        dailyLists.map((list) => list.date),
+        dailyLists,
+        entries,
+        tasks,
+      ).values(),
+    ].filter((row) => row.todo + row.done > 0);
+    if (rows.length > 0) yield* upsert(dailyTaskCountsTable, rows);
+  },
+});
+
+export const migrateDailyTaskCounts = action({
+  name: "migrateDailyTaskCounts",
+  args: {},
+  handler: function* migrateDailyTaskCounts(): ActionGenerator<void> {
+    const existingMigration = yield* selectFrom(spaceMigrationsTable, "byId")
+      .where((q) => q.eq("id", dailyTaskCountsMigrationId))
+      .firstOr(null);
+    if (existingMigration) return;
+
+    yield* rebuildDailyTaskCounts({});
+    yield* upsert(spaceMigrationsTable, [
+      { id: dailyTaskCountsMigrationId, appliedAt: Date.now() },
+    ]);
+  },
+});
+
+// Counts for the "yyyy-MM-dd" dates from `from` through `to`.
+export const dailyTaskCountsInRange = selector({
+  name: "dailyTaskCountsInRange",
+  args: { from: v.string(), to: v.string() },
+  handler: function* dailyTaskCountsInRange({ from, to }) {
+    return (yield* selectFrom(dailyTaskCountsTable, "byIds").where((q) =>
+      q.gte("id", from).lte("id", to),
+    )) as DailyTaskCounts[];
+  },
+});
 
 export const rebuildProjectSectionTaskStats = action({
   name: "rebuildProjectSectionTaskStats",
   args: {},
-  handler: function* rebuildProjectSectionTaskStats(): Generator<
-    unknown,
-    void,
-    unknown
-  > {
+  handler: function* rebuildProjectSectionTaskStats(): ActionGenerator<void> {
     const existingStats = yield* selectFrom(
       projectSectionTaskStatsTable,
       "byIds",
@@ -187,11 +332,7 @@ export const rebuildProjectSectionTaskStats = action({
 export const migrateProjectSectionTaskStats = action({
   name: "migrateProjectSectionTaskStats",
   args: {},
-  handler: function* migrateProjectSectionTaskStats(): Generator<
-    unknown,
-    void,
-    unknown
-  > {
+  handler: function* migrateProjectSectionTaskStats(): ActionGenerator<void> {
     const existingMigration = yield* selectFrom(spaceMigrationsTable, "byId")
       .where((q) => q.eq("id", projectSectionTaskStatsMigrationId))
       .firstOr(null);
@@ -210,11 +351,7 @@ export const migrateProjectSectionTaskStats = action({
 export const rebuildScheduledTodoTasks = action({
   name: "rebuildScheduledTodoTasks",
   args: {},
-  handler: function* rebuildScheduledTodoTasks(): Generator<
-    unknown,
-    void,
-    unknown
-  > {
+  handler: function* rebuildScheduledTodoTasks(): ActionGenerator<void> {
     const existingRows = yield* selectFrom(scheduledTodoTasksTable, "byIds");
     if (existingRows.length > 0) {
       yield* deleteRows(
@@ -225,7 +362,7 @@ export const rebuildScheduledTodoTasks = action({
 
     const entries = yield* selectFrom(dailyEntriesTable, "byIds");
     yield* refreshScheduledTodoTasks(
-      (entries as DailyEntry[]).map((entry) => entry.id),
+      (entries as DailyEntry[]).map((entry) => entry.taskId),
     );
   },
 });
@@ -233,11 +370,7 @@ export const rebuildScheduledTodoTasks = action({
 export const migrateScheduledTodoTasks = action({
   name: "migrateScheduledTodoTasks",
   args: {},
-  handler: function* migrateScheduledTodoTasks(): Generator<
-    unknown,
-    void,
-    unknown
-  > {
+  handler: function* migrateScheduledTodoTasks(): ActionGenerator<void> {
     const existingMigration = yield* selectFrom(spaceMigrationsTable, "byId")
       .where((q) => q.eq("id", scheduledTodoTasksMigrationId))
       .firstOr(null);
@@ -269,6 +402,109 @@ export const projectTasksCount = selector({
   },
 });
 
+export const allScheduledTodoTasks = selector({
+  name: "allScheduledTodoTasks",
+  args: {},
+  handler: function* allScheduledTodoTasks() {
+    return (yield* selectFrom(
+      scheduledTodoTasksTable,
+      "byScheduledAtId",
+    )) as ScheduledTodoTask[];
+  },
+});
+
+export type ScheduledTodoTaskPageItem = {
+  task: Task;
+  scheduledAt: number;
+};
+
+export type ScheduledTodoTaskPage = {
+  items: ScheduledTodoTaskPageItem[];
+  nextCursor: { scheduledAt: number; id: string } | null;
+};
+
+export const listScheduledTasks = selector({
+  name: "listScheduledTasks",
+  args: {
+    fromInclusive: v.number(),
+    toExclusive: v.number(),
+    cursorScheduledAt: v.union(v.number(), v.null()),
+    cursorId: v.union(v.string(), v.null()),
+    limit: v.number(),
+  },
+  handler: function* listScheduledTasks({
+    fromInclusive,
+    toExclusive,
+    cursorScheduledAt,
+    cursorId,
+    limit,
+  }): SelectorGenerator<ScheduledTodoTaskPage> {
+    if (
+      cursorScheduledAt !== null &&
+      (cursorScheduledAt < fromInclusive || cursorScheduledAt >= toExclusive)
+    ) {
+      return { items: [], nextCursor: null };
+    }
+
+    const rawLimit = limit + 1;
+    let rows: ScheduledTodoTask[];
+    if (cursorScheduledAt === null || cursorId === null) {
+      rows = yield* selectFrom(scheduledTodoTasksTable, "byScheduledAtId")
+        .where((q) =>
+          q.gte("scheduledAt", fromInclusive).lt("scheduledAt", toExclusive),
+        )
+        .order("asc")
+        .limit(rawLimit);
+    } else {
+      const remainingAtCursor = yield* selectFrom(
+        scheduledTodoTasksTable,
+        "byScheduledAtId",
+      )
+        .where((q) =>
+          q.eq("scheduledAt", cursorScheduledAt).gte("id", cursorId),
+        )
+        .order("asc")
+        .limit(rawLimit + 1);
+      const nextRows =
+        remainingAtCursor[0]?.id === cursorId
+          ? remainingAtCursor.slice(1)
+          : remainingAtCursor.slice(0, rawLimit);
+
+      if (nextRows.length < rawLimit) {
+        nextRows.push(
+          ...(yield* selectFrom(scheduledTodoTasksTable, "byScheduledAtId")
+            .where((q) =>
+              q
+                .gt("scheduledAt", cursorScheduledAt)
+                .lt("scheduledAt", toExclusive),
+            )
+            .order("asc")
+            .limit(rawLimit - nextRows.length)),
+        );
+      }
+      rows = nextRows;
+    }
+
+    const tasks = yield* tasksByIds({ ids: rows.map((row) => row.id) });
+    const taskById = new Map(tasks.map((task) => [task.id, task]));
+    const items = rows.flatMap((row) => {
+      const task = taskById.get(row.id);
+      return task ? [{ task, scheduledAt: row.scheduledAt }] : [];
+    });
+
+    const lastPageItem = items[limit - 1];
+    const lastRawRow = rows.at(-1);
+    const nextCursor =
+      items.length > limit && lastPageItem
+        ? { scheduledAt: lastPageItem.scheduledAt, id: lastPageItem.task.id }
+        : rows.length > limit && lastRawRow
+          ? { scheduledAt: lastRawRow.scheduledAt, id: lastRawRow.id }
+          : null;
+
+    return { items: items.slice(0, limit), nextCursor };
+  },
+});
+
 export type ProjectWithTaskStats = {
   project: Project;
   notDoneCount: number;
@@ -280,7 +516,7 @@ export const projectsWithTaskStats = selector({
   args: { currentDate: v.number() },
   handler: function* ({
     currentDate,
-  }): Generator<unknown, ProjectWithTaskStats[], unknown> {
+  }): SelectorGenerator<ProjectWithTaskStats[]> {
     const projects = yield* selectFrom(projectsTable, "byOrderToken");
     if (projects.length === 0) return [];
 
@@ -312,7 +548,7 @@ export const projectsWithTaskStats = selector({
     );
     const overdueScheduledTasks = yield* selectFrom(
       scheduledTodoTasksTable,
-      "byScheduledAt",
+      "byScheduledAtId",
     ).where((q) => q.lt("scheduledAt", currentDate));
     const overdueCountByProjectId = new Map<string, number>();
     for (const scheduledTask of overdueScheduledTasks) {
@@ -494,17 +730,75 @@ export function installProjectTaskStatsHooks(db: SubscribableDB) {
     const changedTaskIds = new Set<string>();
     for (const op of ops) {
       if (op.type === "insert") {
-        changedTaskIds.add((op.newValue as Task | DailyEntry).id);
+        const value = op.newValue as Task | DailyEntry;
+        changedTaskIds.add(
+          value.type === "dailyEntry" ? value.taskId : value.id,
+        );
       } else if (op.type === "upsert") {
         if (op.oldValue) {
-          changedTaskIds.add((op.oldValue as Task | DailyEntry).id);
+          const oldValue = op.oldValue as Task | DailyEntry;
+          changedTaskIds.add(
+            oldValue.type === "dailyEntry" ? oldValue.taskId : oldValue.id,
+          );
         }
-        changedTaskIds.add((op.newValue as Task | DailyEntry).id);
+        const newValue = op.newValue as Task | DailyEntry;
+        changedTaskIds.add(
+          newValue.type === "dailyEntry" ? newValue.taskId : newValue.id,
+        );
       } else {
-        changedTaskIds.add((op.oldValue as Task | DailyEntry).id);
+        const value = op.oldValue as Task | DailyEntry;
+        changedTaskIds.add(
+          value.type === "dailyEntry" ? value.taskId : value.id,
+        );
       }
     }
 
     yield* refreshScheduledTodoTasks(changedTaskIds);
+  });
+
+  db.afterChange(function* updateDailyTaskCounts(_db, table, _traits, ops) {
+    if (ops.length === 0) return;
+
+    if (table === dailyListsTable) {
+      yield* refreshDailyTaskCounts(
+        ops.flatMap((op) =>
+          rowsOfOp<DailyList>(op)
+            .filter((list) => list !== undefined)
+            .map((list) => list.date),
+        ),
+      );
+      return;
+    }
+
+    if (table === dailyEntriesTable) {
+      const dailyListIds = new Set<string>();
+      for (const op of ops) {
+        const [before, after] = rowsOfOp<DailyEntry>(op);
+        // Reordering within a day changes no count.
+        if (before?.dailyListId === after?.dailyListId) continue;
+        if (before) dailyListIds.add(before.dailyListId);
+        if (after) dailyListIds.add(after.dailyListId);
+      }
+      yield* refreshDailyTaskCounts(yield* datesOfDailyLists(dailyListIds));
+      return;
+    }
+
+    if (table === tasksTable) {
+      const taskIds = new Set<string>();
+      for (const op of ops) {
+        const [before, after] = rowsOfOp<Task>(op);
+        // Title, content, and order edits change no count.
+        if (before && after && before.state === after.state) continue;
+        const task = after ?? before;
+        if (task) taskIds.add(task.id);
+      }
+      if (taskIds.size === 0) return;
+      const entries = (yield* selectFrom(dailyEntriesTable, "byTaskId").where(
+        (q) => [...taskIds].map((taskId) => q.eq("taskId", taskId)),
+      )) as DailyEntry[];
+      yield* refreshDailyTaskCounts(
+        yield* datesOfDailyLists(entries.map((entry) => entry.dailyListId)),
+      );
+    }
   });
 }

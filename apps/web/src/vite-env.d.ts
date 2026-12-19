@@ -1,28 +1,19 @@
 /// <reference types="vite/client" />
 /// <reference types="vite-plugin-pwa/react" />
 
-export {};
-
-interface ServerCheckResult {
-  ok: boolean;
-  serverUrl: string;
-  error?: string;
-  offline?: boolean;
-  status?: number;
-}
-
-interface DesktopAPI {
-  getServerUrl(): Promise<string>;
-  checkServerUrl(url?: string): Promise<ServerCheckResult>;
-  setServerUrl(url: string): Promise<void>;
-  resetServerUrl(): Promise<void>;
-  closePopup(): void;
-  onPopupShow(callback: () => void): () => void;
-}
+import type { InstalledDesktopAPI } from "@will-be-done/slices/desktop";
 
 declare global {
+  interface ImportMetaEnv {
+    readonly VITE_DEMO_MODE?: string;
+  }
+
+  interface ImportMeta {
+    readonly env: ImportMetaEnv;
+  }
+
   interface Window {
-    api?: DesktopAPI;
-    desktopApi?: DesktopAPI;
+    api?: InstalledDesktopAPI;
+    desktopApi?: InstalledDesktopAPI;
   }
 }

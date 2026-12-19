@@ -1,131 +1,33 @@
-import * as dotenv from "dotenv";
-import { createAppRouter } from "./appRouter";
-import { getBackupConfig } from "./backup/types";
-import type { WorkerMessage, WorkerResponse } from "./backup/backupWorker";
-import { getCaptchaConfig } from "./captcha/types";
-import { getMainHyperDB } from "./db/db";
-import { getEnvConfig } from "./env";
-import { createServer } from "./server";
+import { BunRuntime } from "@effect/platform-bun";
+import { Cause, Effect, Exit, Layer } from "effect";
+import { AppLive } from "./app";
+import { captureException, closeSentry } from "./instrument";
 
-dotenv.config();
-
-const appRouter = createAppRouter({
-  mainDB: getMainHyperDB(),
-  captchaConfig: getCaptchaConfig(),
+// runMain interrupts on SIGINT and SIGTERM; SIGQUIT stops the app the same way.
+const sigquit = Effect.callback<void>((resume) => {
+  const onSignal = () => resume(Effect.void);
+  process.once("SIGQUIT", onSignal);
+  return Effect.sync(() => process.off("SIGQUIT", onSignal));
 });
-const server = createServer({ appRouter });
 
-const start = async () => {
-  try {
-    console.log("Starting server...");
-    const port = parseInt(process.env.PORT || "3000", 10);
-    await server.listen({ port, host: "0.0.0.0" });
-    console.log("Server started");
+const main = Layer.launch(AppLive).pipe(
+  Effect.onInterrupt(() =>
+    Effect.sync(() => console.log("Shutting down gracefully...")),
+  ),
+  Effect.raceFirst(sigquit),
+  Effect.tapCause((cause) =>
+    Effect.sync(() => {
+      if (!Cause.hasInterruptsOnly(cause))
+        captureException(Cause.squash(cause));
+    }),
+  ),
+  Effect.ensuring(Effect.promise(closeSentry)),
+);
 
-    let backupWorker: Worker | null = null;
-    const backupConfig = getBackupConfig();
-
-    if (backupConfig?.WBD_BACKUP_S3_ENABLED) {
-      try {
-        console.log("[Backup] S3 backup system enabled, spawning worker...");
-        const dbsPath = getEnvConfig().WBD_DB_PATH;
-
-        backupWorker = new Worker(
-          new URL("./backup/backupWorker.ts", import.meta.url).href,
-        );
-
-        backupWorker.onmessage = (event: MessageEvent<WorkerResponse>) => {
-          const response = event.data;
-          switch (response.type) {
-            case "initialized":
-              console.log("[Backup] Worker initialized successfully");
-              break;
-            case "shutdown-complete":
-              console.log("[Backup] Worker shutdown complete");
-              break;
-            case "error":
-              console.error("[Backup] Worker error:", response.message);
-              break;
-          }
-        };
-
-        backupWorker.onerror = (error) => {
-          console.error("[Backup] Worker error:", error);
-        };
-
-        backupWorker.postMessage({
-          type: "init",
-          config: backupConfig,
-          dbsPath,
-        } satisfies WorkerMessage);
-      } catch (error) {
-        console.error("[Backup] Failed to initialize backup worker");
-        if (error instanceof Error) {
-          console.error("[Backup] Error name:", error.name);
-          console.error("[Backup] Error message:", error.message);
-          console.error("[Backup] Error stack:", error.stack);
-        } else {
-          console.error("[Backup] Error value:", String(error));
-        }
-      }
-    } else {
-      console.log("[Backup] S3 backup system disabled");
-    }
-
-    const signals = ["SIGINT", "SIGTERM", "SIGQUIT"];
-    for (const signal of signals) {
-      process.on(signal, () => {
-        void (async () => {
-          server.log.info(
-            `${signal} signal received, shutting down gracefully...`,
-          );
-
-          try {
-            if (backupWorker) {
-              const shutdownPromise = new Promise<void>((resolve, reject) => {
-                const timeout = setTimeout(() => {
-                  reject(new Error("Backup worker shutdown timeout"));
-                }, 10000);
-
-                const originalOnMessage = backupWorker!.onmessage;
-                backupWorker!.onmessage = (
-                  event: MessageEvent<WorkerResponse>,
-                ) => {
-                  if (event.data.type === "shutdown-complete") {
-                    clearTimeout(timeout);
-                    resolve();
-                  } else if (event.data.type === "error") {
-                    clearTimeout(timeout);
-                    reject(new Error(event.data.message));
-                  }
-
-                  if (originalOnMessage) {
-                    originalOnMessage.call(backupWorker, event);
-                  }
-                };
-              });
-
-              backupWorker.postMessage({
-                type: "shutdown",
-              } satisfies WorkerMessage);
-              await shutdownPromise;
-              backupWorker.terminate();
-            }
-
-            await server.close();
-            server.log.info("Server closed successfully");
-            process.exit(0);
-          } catch (error) {
-            server.log.error(`Error during graceful shutdown: ${error}`);
-            process.exit(1);
-          }
-        })();
-      });
-    }
-  } catch (error) {
-    server.log.error(error);
-    process.exit(1);
-  }
-};
-
-void start();
+BunRuntime.runMain(main, {
+  // A stopped server always ends the process, even if a library left a handle open.
+  teardown: (exit) =>
+    process.exit(
+      Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause) ? 1 : 0,
+    ),
+});

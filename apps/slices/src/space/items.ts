@@ -1,19 +1,19 @@
 import { v } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
 import { assertUnreachable } from "./utils";
-import {
-  createDailyEntrySibling,
-  dailyEntryByTaskId,
-  deleteDailyEntries,
-} from "./dailyEntries";
+import { createDailyEntrySibling, dailyEntryByTaskId } from "./dailyEntries";
 import { createTaskNextToSectionItem } from "./projectSectionItems";
-import { createStashEntrySibling, deleteStashEntries } from "./stashEntries";
+import { createStashEntrySibling } from "./stashEntries";
 import { deleteTasksByIds, taskById, defaultTask } from "./tasks";
 import { deleteTemplates, taskTemplateById } from "./taskTemplates";
+import { deleteNotes, noteById } from "./notes";
+import { deleteItemAttachmentLinks } from "./attachments";
+import { deleteItemComments } from "./comments";
 import { appTypeSlicesMap } from "./maps";
 import {
   listItem,
   listItemType,
+  noteType,
   possibleModel,
   tasksTable,
   Item,
@@ -23,6 +23,7 @@ import {
   isStashEntry,
   isTask,
   isTaskTemplate,
+  isNote,
 } from "./tables";
 
 export const itemById = selector({
@@ -34,6 +35,9 @@ export const itemById = selector({
 
     const templates = yield* taskTemplateById({ id });
     if (templates) return templates;
+
+    const note = yield* noteById({ id });
+    if (note) return note;
 
     return undefined as Item | undefined;
   },
@@ -53,29 +57,37 @@ export const createTaskNextToListItem = action({
     listItem,
     position: v.union(v.literal("before"), v.literal("after")),
     taskParams: v.optional(v.partial(tasksTable.v())),
+    // For a project item shown in a section other than its own.
+    projectSectionId: v.optional(v.string()),
   },
   handler: function* createTaskNextToListItem({
     listItem,
     position,
     taskParams,
+    projectSectionId,
   }) {
     if (isDailyEntry(listItem)) {
       return yield* createDailyEntrySibling({
-        taskId: listItem.id,
+        taskId: listItem.taskId,
         position,
         taskParams,
       });
     } else if (isStashEntry(listItem)) {
       return yield* createStashEntrySibling({
-        taskId: listItem.id,
+        taskId: listItem.taskId,
         position,
         taskParams,
       });
-    } else if (isTask(listItem) || isTaskTemplate(listItem)) {
+    } else if (
+      isTask(listItem) ||
+      isTaskTemplate(listItem) ||
+      isNote(listItem)
+    ) {
       return yield* createTaskNextToSectionItem({
         itemId: listItem.id,
         position,
         taskParams,
+        projectSectionId,
       });
     } else {
       assertUnreachable(listItem);
@@ -101,7 +113,7 @@ export const createTaskNextToPlannedItem = action({
         position,
         taskParams,
       });
-      const task = yield* taskById({ id: entry.id });
+      const task = yield* taskById({ id: entry.taskId });
       if (!task) throw new Error("Created task not found");
       return task;
     }
@@ -120,7 +132,25 @@ export const listItemById = selector({
     const slice = appTypeSlicesMap[modelType];
     if (!slice) throw new Error(`Unknown model type: ${modelType}`);
 
-    return (yield* slice.byId(id)) as ListItem;
+    return (yield* slice.byId(id)) as ListItem | undefined;
+  },
+});
+
+export const itemByListItemId = selector({
+  name: "itemByListItemId",
+  args: {
+    id: v.string(),
+    modelType: listItemType,
+  },
+  handler: function* itemByListItemId({ id, modelType }) {
+    const listItem = yield* listItemById({ id, modelType });
+    if (!listItem) return undefined as Item | undefined;
+
+    if (isDailyEntry(listItem) || isStashEntry(listItem)) {
+      return yield* taskById({ id: listItem.taskId });
+    }
+
+    return listItem as Item;
   },
 });
 
@@ -150,11 +180,11 @@ export const taskOfModel = selector({
   },
   handler: function* taskOfModel({ model }) {
     if (isDailyEntry(model)) {
-      return yield* taskById({ id: model.id });
+      return yield* taskById({ id: model.taskId });
     }
 
     if (isStashEntry(model)) {
-      return yield* taskById({ id: model.id });
+      return yield* taskById({ id: model.taskId });
     }
 
     if (isTask(model)) {
@@ -171,7 +201,8 @@ export const deleteItemsByIds = action({
   handler: function* deleteItemsByIds({ ids }) {
     yield* deleteTasksByIds({ ids });
     yield* deleteTemplates({ taskTemplateIds: ids });
-    yield* deleteDailyEntries({ ids });
-    yield* deleteStashEntries({ ids });
+    yield* deleteItemAttachmentLinks(noteType, ids);
+    yield* deleteItemComments(noteType, ids);
+    yield* deleteNotes({ ids });
   },
 });

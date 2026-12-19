@@ -1,11 +1,276 @@
 import { format, startOfWeek, addDays, subWeeks } from "date-fns";
 import { generateNKeysBetween } from "fractional-indexing-jittered";
-import { type Backup } from "@will-be-done/slices/space";
+import { selectFrom, upsert, v } from "@will-be-done/hyperdb";
+import {
+  type Backup,
+  attachmentBackgroundType,
+  mindmapBackgroundParentId,
+  presetBackgroundAttachmentId,
+  presetBackgrounds,
+  projectBackgroundParentId,
+  spaceMigrationsTable,
+} from "@will-be-done/slices/space";
+import { action, selector } from "@/store/builders";
+import { generateTimelineTasks } from "./demoTimelineTasks";
+
+const demoGenerationId = "demo-data-generated";
+const demoMaxAgeMs = 3 * 24 * 60 * 60 * 1000;
+
+// The demo timeline is relative to today, so an old demo drifts out of range.
+export const isDemoStale = (generatedAt: number | undefined, now: number) =>
+  generatedAt === undefined || now - generatedAt > demoMaxAgeMs;
+
+export const demoGeneration = selector({
+  name: "demoGeneration",
+  args: {},
+  handler: function* demoGeneration() {
+    return yield* selectFrom(spaceMigrationsTable, "byId")
+      .where((q) => q.eq("id", demoGenerationId))
+      .firstOr(null);
+  },
+});
+
+export const markDemoGenerated = action({
+  name: "markDemoGenerated",
+  args: { at: v.number() },
+  handler: function* markDemoGenerated({ at }) {
+    yield* upsert(spaceMigrationsTable, [
+      { id: demoGenerationId, appliedAt: at },
+    ]);
+  },
+});
 
 const dmy = (date: Date) => format(date, "yyyy-MM-dd");
 
 // 60 evenly-spaced fractional-index keys — enough for all orderings.
 const K = generateNKeysBetween(null, null, 60);
+
+const demoTaskSchedule: Record<
+  string,
+  { time: string; durationMinutes: number }
+> = {
+  "tk-be-1": { time: "09:00", durationMinutes: 120 },
+  "tk-dc-2": { time: "09:30", durationMinutes: 60 },
+  "tk-mc-1": { time: "13:00", durationMinutes: 90 },
+  "tk-hw-2": { time: "18:00", durationMinutes: 60 },
+  "tk-fe-1": { time: "09:00", durationMinutes: 60 },
+  "tk-ci-1": { time: "10:30", durationMinutes: 90 },
+  "tk-gc-1": { time: "19:00", durationMinutes: 45 },
+  "tk-cs-1": { time: "09:00", durationMinutes: 45 },
+  "tk-mob-1": { time: "10:00", durationMinutes: 120 },
+  "tk-cloud-1": { time: "14:00", durationMinutes: 90 },
+  "tk-dc-3": { time: "09:00", durationMinutes: 60 },
+  "tk-fe-3": { time: "10:30", durationMinutes: 120 },
+  "tk-mc-2": { time: "14:00", durationMinutes: 90 },
+  "tk-sa-2": { time: "09:00", durationMinutes: 60 },
+  "tk-be-3": { time: "10:30", durationMinutes: 90 },
+  "tk-gc-2": { time: "16:00", durationMinutes: 45 },
+  "tk-hw-1": { time: "08:00", durationMinutes: 45 },
+  "tk-dc-4": { time: "11:00", durationMinutes: 60 },
+  "tk-hn-2": { time: "10:00", durationMinutes: 30 },
+  "tk-gr-1": { time: "17:00", durationMinutes: 60 },
+};
+
+// A mindmap branch: a topic, or a node linking a demo task or note.
+type DemoBranch = {
+  title?: string;
+  taskId?: string;
+  noteId?: string;
+  collapsed?: boolean;
+  children?: DemoBranch[];
+  // Floating topics only: where the topic is centered.
+  at?: { x: number; y: number };
+};
+
+type DemoMindmap = {
+  id: string;
+  title: string;
+  right: DemoBranch[];
+  left: DemoBranch[];
+  floating?: DemoBranch[];
+};
+
+const demoMindmaps: DemoMindmap[] = [
+  {
+    id: "mm-q2-launch",
+    title: "Q2 launch",
+    right: [
+      {
+        title: "Product",
+        children: [
+          { noteId: "nt-launch-checklist" },
+          { taskId: "tk-st-3" },
+          { taskId: "tk-st-5" },
+          {
+            title: "Performance",
+            children: [{ taskId: "tk-fe-4" }, { taskId: "tk-be-3" }],
+          },
+        ],
+      },
+      {
+        title: "Marketing",
+        children: [
+          { taskId: "tk-mc-2" },
+          { taskId: "tk-mc-3" },
+          { taskId: "tk-seo-1" },
+        ],
+      },
+    ],
+    left: [
+      {
+        title: "Quality",
+        children: [
+          { taskId: "tk-ci-1" },
+          { taskId: "tk-dc-4" },
+          { taskId: "tk-se-3" },
+        ],
+      },
+      {
+        title: "Risks",
+        children: [
+          { title: "Sync edge cases", children: [{ taskId: "tk-ov-3" }] },
+          { title: "Mobile stability", children: [{ taskId: "tk-mob-1" }] },
+        ],
+      },
+    ],
+    floating: [
+      {
+        title: "Open questions",
+        at: { x: 520, y: -260 },
+        children: [
+          { title: "Which pricing tiers?" },
+          { title: "How big is the beta cohort?" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "mm-personal-growth",
+    title: "Personal growth",
+    right: [
+      {
+        title: "Health",
+        children: [
+          { taskId: "tk-hw-2" },
+          { taskId: "tk-hw-3" },
+          { taskId: "tk-hn-1" },
+        ],
+      },
+      {
+        title: "Learning",
+        children: [
+          { taskId: "tk-gc-1" },
+          { taskId: "tk-gc-2" },
+          {
+            title: "Books",
+            children: [
+              { noteId: "nt-reading-list" },
+              { taskId: "tk-gr-1" },
+              { taskId: "tk-gr-2" },
+            ],
+          },
+        ],
+      },
+    ],
+    left: [
+      {
+        title: "Finance",
+        children: [{ taskId: "tk-fin-1" }, { taskId: "tk-fin-3" }],
+      },
+      {
+        title: "Someday",
+        collapsed: true,
+        children: [
+          { title: "Learn Rust" },
+          { title: "Run a half marathon" },
+          { title: "Write every week" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "mm-indie-launch",
+    title: "Indie app launch",
+    right: [
+      {
+        title: "MVP",
+        children: [
+          { taskId: "tk-sm-1" },
+          { taskId: "tk-sm-2" },
+          { taskId: "tk-sm-3" },
+        ],
+      },
+      {
+        title: "Launch",
+        children: [{ taskId: "tk-sl-1" }, { taskId: "tk-sl-2" }],
+      },
+    ],
+    left: [
+      {
+        title: "Growth ideas",
+        children: [
+          { title: "Referral program" },
+          { title: "Template gallery" },
+        ],
+      },
+    ],
+  },
+];
+
+// Mindmap rows for the backup: each map's center topic is the node whose ID
+// is the map's, and main branches name it as their parent.
+function demoMindmapRows(createdAt: number) {
+  const mindmaps: NonNullable<Backup["mindmaps"]> = [];
+  const mindmapNodes: NonNullable<Backup["mindmapNodes"]> = [];
+  demoMindmaps.forEach((map, mapIndex) => {
+    mindmaps.push({
+      id: map.id,
+      title: map.title,
+      orderToken: K[mapIndex]!,
+      createdAt,
+    });
+    mindmapNodes.push({
+      id: map.id,
+      mindmapId: map.id,
+      parentId: null,
+      orderToken: "a0",
+      side: "right",
+      taskId: null,
+      title: map.title,
+      collapsed: false,
+      createdAt,
+    });
+    let count = 0;
+    const add = (
+      branches: DemoBranch[],
+      parentId: string | null,
+      side: "left" | "right",
+      offset = 0,
+    ) =>
+      branches.forEach((branch, i) => {
+        const id = `${map.id}-${++count}`;
+        mindmapNodes.push({
+          id,
+          mindmapId: map.id,
+          parentId,
+          ...branch.at,
+          orderToken: K[offset + i]!,
+          side,
+          taskId: branch.taskId ?? null,
+          ...(branch.noteId ? { noteId: branch.noteId } : {}),
+          title: branch.taskId || branch.noteId ? "" : (branch.title ?? ""),
+          collapsed: branch.collapsed ?? false,
+          createdAt,
+        });
+        add(branch.children ?? [], id, side);
+      });
+    // Main branches of both sides share one sibling order.
+    add(map.right, map.id, "right");
+    add(map.left, map.id, "left", map.right.length);
+    add(map.floating ?? [], null, "right");
+  });
+  return { mindmaps, mindmapNodes };
+}
 
 export function generateDemoBackup(): Backup {
   const base = Date.now();
@@ -469,7 +734,7 @@ export function generateDemoBackup(): Backup {
   ];
 
   // ── Tasks ────────────────────────────────────────────────────────────────────
-  // Each projected task must appear on at most ONE daily list (entry.id = taskId).
+  // Each projected task must appear on at most one daily list.
   const tasks = [
     // Inbox
     {
@@ -1171,18 +1436,24 @@ export function generateDemoBackup(): Backup {
   // Build the tasks array for the backup.
   // orderToken only needs to be unique within a section; use the task's
   // position index modulo the key pool size.
-  const backupTasks = tasks.map((tk, i) => ({
-    id: tk.id,
-    title: tk.title,
-    state: tk.done ? ("done" as const) : ("todo" as const),
-    projectSectionId: tk.sectionId,
-    orderToken: K[i % K.length],
-    lastToggledAt: tk.done ? t(500_000 - i * 10_000) : 0,
-    createdAt: t(5_000_000 - i * 50_000),
-    templateId: null,
-    templateDate: null,
-    content: "",
-  }));
+  const backupTasks = tasks.map((tk, i) => {
+    const schedule = demoTaskSchedule[tk.id];
+    return {
+      id: tk.id,
+      title: tk.title,
+      state: tk.done ? ("done" as const) : ("todo" as const),
+      projectSectionId: tk.sectionId,
+      orderToken: K[i % K.length],
+      lastToggledAt: tk.done ? t(500_000 - i * 10_000) : 0,
+      createdAt: t(5_000_000 - i * 50_000),
+      templateId: null,
+      templateDate: null,
+      content: "",
+      ...(schedule === undefined
+        ? {}
+        : { durationMinutes: schedule.durationMinutes }),
+    };
+  });
 
   // ── Daily lists & entries ────────────────────────────────────────────────
   // Current week: 5 unique task IDs per day, Mon=0 … Sun=6.
@@ -1256,6 +1527,19 @@ export function generateDemoBackup(): Backup {
     ],
   ];
 
+  // Nothing scheduled after today can be done yet.
+  const todayDMY = dmy(today);
+  const futureTaskIds = new Set(
+    days.flatMap((date, i) =>
+      dmy(date) > todayDMY ? (dailyEntrySlots[i] ?? []) : [],
+    ),
+  );
+  const curatedTasks = backupTasks.map((task) =>
+    futureTaskIds.has(task.id)
+      ? { ...task, state: "todo" as const, lastToggledAt: 0 }
+      : task,
+  );
+
   // Previous week: mix of completed tasks and overdue tasks not done last week.
   const previousDailyEntrySlots: string[][] = [
     /* Mon */ ["tk-ov-1", "tk-ov-2", "tk-rd-2", "tk-hr-2"],
@@ -1278,17 +1562,23 @@ export function generateDemoBackup(): Backup {
   const dailyEntries = [
     ...days.flatMap((_, dayIdx) => {
       const listId = `list-day-${dayIdx}`;
-      return (dailyEntrySlots[dayIdx] ?? []).map((taskId, pos) => ({
-        id: taskId,
-        orderToken: K[pos],
-        listId,
-        createdAt: t(200_000 - dayIdx * 10_000 - pos * 1_000),
-      }));
+      return (dailyEntrySlots[dayIdx] ?? []).map((taskId, pos) => {
+        const schedule = demoTaskSchedule[taskId];
+        return {
+          id: `entry-day-${dayIdx}-${taskId}`,
+          taskId,
+          orderToken: K[pos],
+          listId,
+          createdAt: t(200_000 - dayIdx * 10_000 - pos * 1_000),
+          ...(schedule === undefined ? {} : { time: schedule.time }),
+        };
+      });
     }),
     ...prevWeekDays.flatMap((_, dayIdx) => {
       const listId = `list-prev-${dayIdx}`;
       return (previousDailyEntrySlots[dayIdx] ?? []).map((taskId, pos) => ({
-        id: taskId,
+        id: `entry-prev-${dayIdx}-${taskId}`,
+        taskId,
         orderToken: K[pos],
         listId,
         createdAt: t(1_400_000 - dayIdx * 10_000 - pos * 1_000),
@@ -1296,13 +1586,74 @@ export function generateDemoBackup(): Backup {
     }),
   ];
 
+  const timeline = generateTimelineTasks({
+    today,
+    days: 120,
+    skip: new Set(dailyLists.map((list) => list.date)),
+    now: base,
+    afterOrderToken: K[K.length - 1]!,
+  });
+
+  const notes = [
+    {
+      id: "nt-launch-checklist",
+      title: "Launch checklist",
+      content:
+        "- Freeze features a week before\n- Write release notes\n- Brief support on the new flows",
+      orderToken: K[50]!,
+      createdAt: t(3_000_000),
+      projectSectionId: "c-st-roadmap",
+    },
+    {
+      id: "nt-reading-list",
+      title: "Reading list",
+      content:
+        "- Shape Up\n- The Phoenix Project\n- Designing Data-Intensive Applications",
+      orderToken: K[50]!,
+      createdAt: t(3_100_000),
+      projectSectionId: "c-gr-books",
+    },
+  ];
+
+  const mindmapRows = demoMindmapRows(t(2_000_000));
   return {
     projects,
     projectSections,
-    tasks: backupTasks,
+    tasks: [...curatedTasks, ...timeline.tasks],
     taskTemplates: [],
-    dailyLists,
+    dailyLists: [...dailyLists, ...timeline.dailyLists],
     // Retain the serialized key for backup compatibility.
-    dailyEntries,
+    dailyEntries: [...dailyEntries, ...timeline.dailyEntries],
+    notes,
+    ...mindmapRows,
+    itemAttachments: randomPresetBackgrounds(
+      [
+        ...projects
+          .filter((project) => !project.isInbox)
+          .map((project) => projectBackgroundParentId(project.id)),
+        ...(mindmapRows.mindmaps ?? []).map((mindmap) =>
+          mindmapBackgroundParentId(mindmap.id),
+        ),
+      ],
+      base,
+    ),
   };
 }
+
+// A different random photo behind each surface while there are enough.
+const randomPresetBackgrounds = (
+  parentIds: string[],
+  createdAt: number,
+): NonNullable<Backup["itemAttachments"]> => {
+  const shuffled = [...presetBackgrounds].sort(() => Math.random() - 0.5);
+  return parentIds.map((parentId, index) => ({
+    id: `demo-background-${parentId}`,
+    attachmentId: presetBackgroundAttachmentId(
+      shuffled[index % shuffled.length]!.id,
+    ),
+    parentType: attachmentBackgroundType,
+    parentId,
+    orderToken: K[0]!,
+    createdAt,
+  }));
+};

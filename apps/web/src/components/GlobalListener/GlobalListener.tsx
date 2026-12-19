@@ -30,19 +30,15 @@ import {
   getDOMColumnSiblingFirstItems,
 } from "@/components/Focus/domNavigation.ts";
 import { selectAsync } from "@will-be-done/hyperdb";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory.ts";
-import {
-  shouldHandleTaskRedo,
-  shouldHandleTaskUndo,
-} from "@/store/taskCommandHistory.ts";
+import { isRedoShortcut, isUndoShortcut } from "@/store/historyShortcuts.ts";
+import { useHistoryReplay } from "@/hooks/useHistoryReplay.ts";
 import { sortedTaskDrop } from "@/components/TaskSorting/sortedTaskDrop";
 import { dailyEntryById } from "@will-be-done/slices/space";
 
 export function GlobalListener() {
   const dispatch = useAsyncDispatch();
   const db = useDB();
-  const { executeTaskCommand, redoTaskCommand, undoTaskCommand } =
-    useTaskCommandHistory();
+  const { undoTaskCommand, redoTaskCommand } = useHistoryReplay();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -68,7 +64,7 @@ export function GlobalListener() {
       }
       if (focusState.isFocusDisabled) return;
 
-      if (shouldHandleTaskUndo(e)) {
+      if (isUndoShortcut(e)) {
         if (
           !e.metaKey &&
           !e.ctrlKey &&
@@ -81,7 +77,7 @@ export function GlobalListener() {
         return;
       }
 
-      if (shouldHandleTaskRedo(e)) {
+      if (isRedoShortcut(e)) {
         e.preventDefault();
         void redoTaskCommand();
         return;
@@ -239,9 +235,7 @@ export function GlobalListener() {
               if (sortedDrop.handled) {
                 const action = sortedDrop.action;
                 if (action) {
-                  void executeTaskCommand([source.data.modelId], () =>
-                    dispatch(action),
-                  );
+                  void dispatch(action);
                 }
                 return;
               }
@@ -346,7 +340,7 @@ export function GlobalListener() {
                 }),
               );
             if (isTaskSource) {
-              void executeTaskCommand([sourceModelId], moveItem);
+              void moveItem();
             } else {
               void moveItem();
             }
@@ -354,7 +348,7 @@ export function GlobalListener() {
         },
       }),
     );
-  }, [db, dispatch, executeTaskCommand]);
+  }, [db, dispatch]);
 
   return <></>;
 }

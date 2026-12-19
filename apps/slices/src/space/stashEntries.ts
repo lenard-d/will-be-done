@@ -5,12 +5,14 @@ import {
   selectFrom,
   upsert as upsertRows,
   v,
+  type SelectorGenerator,
+  type ActionGenerator,
 } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
 import { generateKeyPositionedBetween } from "./utils";
 import { registerModelSlice } from "./maps";
-import { appById } from "./app";
+import { appById, appCanDrop } from "./app";
 import { createProjectTask } from "./projects";
 import {
   createTaskNextToSectionItem,
@@ -31,10 +33,12 @@ import {
   isTask,
   isDailyEntry,
 } from "./tables";
+import { uuidv7 } from "uuidv7";
 
 export const defaultStashEntry: StashEntry = {
   type: stashEntryType,
   id: "default-stash-entry-id",
+  taskId: "default-task-id",
   orderToken: "",
   createdAt: 0,
 };
@@ -55,7 +59,8 @@ export const stashEntryAllTaskIds = selector({
   name: "stashEntryAllTaskIds",
   args: {},
   handler: function* stashEntryAllTaskIds() {
-    return new Set(yield* stashEntryAllIds({}));
+    const entries = yield* allStashEntriesOrdered({});
+    return new Set(entries.map((entry) => entry.taskId));
   },
 });
 
@@ -78,6 +83,27 @@ export const stashEntriesByIds = selector({
       ids.map((id) => q.eq("id", id)),
     );
     return entries as StashEntry[];
+  },
+});
+
+export const stashEntriesByTaskIds = selector({
+  name: "stashEntriesByTaskIds",
+  args: { taskIds: v.array(v.string()) },
+  handler: function* stashEntriesByTaskIds({ taskIds }) {
+    if (taskIds.length === 0) return [];
+    return (yield* selectFrom(stashEntriesTable, "byTaskId").where((q) =>
+      taskIds.map((taskId) => q.eq("taskId", taskId)),
+    )) as StashEntry[];
+  },
+});
+
+export const stashEntryByTaskId = selector({
+  name: "stashEntryByTaskId",
+  args: { taskId: v.string() },
+  handler: function* stashEntryByTaskId({ taskId }) {
+    return (yield* selectFrom(stashEntriesTable, "byTaskId")
+      .where((q) => q.eq("taskId", taskId))
+      .first()) as StashEntry | undefined;
   },
 });
 
@@ -105,8 +131,37 @@ export const stashHasEntry = selector({
   name: "stashHasEntry",
   args: { taskId: v.string() },
   handler: function* stashHasEntry({ taskId }) {
-    const entry = yield* stashEntryById({ id: taskId });
+    const entry = yield* stashEntryByTaskId({ taskId });
     return entry !== undefined;
+  },
+});
+
+export const stashTasksByState = selector({
+  name: "stashTasksByState",
+  args: {
+    state: v.union(v.literal("todo"), v.literal("done")),
+  },
+  handler: function* stashTasksByState({ state }): SelectorGenerator<Task[]> {
+    const entries = yield* allStashEntriesOrdered({});
+    if (entries.length === 0) return [];
+
+    const tasks = (yield* selectFrom(tasksTable, "byId").where((q) =>
+      entries.map((entry) => q.eq("id", entry.taskId)),
+    )) as Task[];
+    const taskById = new Map(tasks.map((task) => [task.id, task]));
+    const matchingTasks = entries
+      .map((entry) => taskById.get(entry.taskId))
+      .filter((task): task is Task => task?.state === state);
+
+    if (state === "done") {
+      matchingTasks.sort(
+        (left, right) =>
+          right.lastToggledAt - left.lastToggledAt ||
+          left.id.localeCompare(right.id),
+      );
+    }
+
+    return matchingTasks;
   },
 });
 
@@ -114,38 +169,22 @@ export const stashHasEntry = selector({
 export const stashEntryChildrenIds = selector({
   name: "stashEntryChildrenIds",
   args: {},
-  handler: function* stashEntryChildrenIds(): Generator<
-    unknown,
-    string[],
-    unknown
-  > {
-    const entries = yield* allStashEntriesOrdered({});
-
-    const result: string[] = [];
-    for (const entry of entries) {
-      const task = yield* taskById({ id: entry.id });
-      if (task && task.state === "todo") {
-        result.push(entry.id);
-      }
-    }
-
-    return result;
+  handler: function* stashEntryChildrenIds(): SelectorGenerator<string[]> {
+    return (yield* stashTasksByState({ state: "todo" })).map((task) => task.id);
   },
 });
 
 export const stashEntryChildrenForDisplay = selector({
   name: "stashEntryChildrenForDisplay",
   args: {},
-  handler: function* stashEntryChildrenForDisplay(): Generator<
-    unknown,
-    ItemForDisplay[],
-    unknown
+  handler: function* stashEntryChildrenForDisplay(): SelectorGenerator<
+    ItemForDisplay[]
   > {
     const entries = yield* allStashEntriesOrdered({});
-    const entryIds = entries.map((entry) => entry.id);
-    const tasks = entryIds.length
+    const taskIds = entries.map((entry) => entry.taskId);
+    const tasks = taskIds.length
       ? yield* selectFrom(tasksTable, "byId").where((q) =>
-          entryIds.map((id) => q.eq("id", id)),
+          taskIds.map((id) => q.eq("id", id)),
         )
       : [];
     const taskMap = new Map((tasks as Task[]).map((task) => [task.id, task]));
@@ -153,7 +192,7 @@ export const stashEntryChildrenForDisplay = selector({
     const items: Task[] = [];
     const listItems: StashEntry[] = [];
     for (const entry of entries) {
-      const task = taskMap.get(entry.id);
+      const task = taskMap.get(entry.taskId);
       if (task && task.state === "todo") {
         items.push(task);
         listItems.push(entry);
@@ -168,40 +207,22 @@ export const stashEntryChildrenForDisplay = selector({
 export const doneStashEntryChildrenIds = selector({
   name: "doneStashEntryChildrenIds",
   args: {},
-  handler: function* doneStashEntryChildrenIds(): Generator<
-    unknown,
-    string[],
-    unknown
-  > {
-    const entries = yield* allStashEntriesOrdered({});
-
-    const doneTasks: { id: string; lastToggledAt: number }[] = [];
-    for (const entry of entries) {
-      const task = yield* taskById({ id: entry.id });
-      if (task && task.state === "done") {
-        doneTasks.push({ id: entry.id, lastToggledAt: task.lastToggledAt });
-      }
-    }
-
-    return doneTasks
-      .sort((a, b) => b.lastToggledAt - a.lastToggledAt)
-      .map((t) => t.id);
+  handler: function* doneStashEntryChildrenIds(): SelectorGenerator<string[]> {
+    return (yield* stashTasksByState({ state: "done" })).map((task) => task.id);
   },
 });
 
 export const doneStashEntryChildrenForDisplay = selector({
   name: "doneStashEntryChildrenForDisplay",
   args: {},
-  handler: function* doneStashEntryChildrenForDisplay(): Generator<
-    unknown,
-    ItemForDisplay[],
-    unknown
+  handler: function* doneStashEntryChildrenForDisplay(): SelectorGenerator<
+    ItemForDisplay[]
   > {
     const entries = yield* allStashEntriesOrdered({});
-    const entryIds = entries.map((entry) => entry.id);
-    const tasks = entryIds.length
+    const taskIds = entries.map((entry) => entry.taskId);
+    const tasks = taskIds.length
       ? yield* selectFrom(tasksTable, "byId").where((q) =>
-          entryIds.map((id) => q.eq("id", id)),
+          taskIds.map((id) => q.eq("id", id)),
         )
       : [];
     const taskMap = new Map((tasks as Task[]).map((task) => [task.id, task]));
@@ -211,14 +232,16 @@ export const doneStashEntryChildrenForDisplay = selector({
       listItem: StashEntry;
     }[] = [];
     for (const entry of entries) {
-      const task = taskMap.get(entry.id);
+      const task = taskMap.get(entry.taskId);
       if (task && task.state === "done") {
         itemsWithEntries.push({ item: task, listItem: entry });
       }
     }
 
     itemsWithEntries.sort(
-      (a, b) => b.item.lastToggledAt - a.item.lastToggledAt,
+      (a, b) =>
+        b.item.lastToggledAt - a.item.lastToggledAt ||
+        a.item.id.localeCompare(b.item.id),
     );
 
     return yield* projectSectionItemsForDisplay({
@@ -232,10 +255,8 @@ export const doneStashEntryChildrenForDisplay = selector({
 export const firstStashEntryChild = selector({
   name: "firstStashEntryChild",
   args: {},
-  handler: function* firstStashEntryChild(): Generator<
-    unknown,
-    Task | undefined,
-    unknown
+  handler: function* firstStashEntryChild(): SelectorGenerator<
+    Task | undefined
   > {
     const ids = yield* stashEntryChildrenIds({});
     const firstChildId = ids[0];
@@ -249,10 +270,8 @@ export const firstStashEntryChild = selector({
 export const lastStashEntryChild = selector({
   name: "lastStashEntryChild",
   args: {},
-  handler: function* lastStashEntryChild(): Generator<
-    unknown,
-    Task | undefined,
-    unknown
+  handler: function* lastStashEntryChild(): SelectorGenerator<
+    Task | undefined
   > {
     const ids = yield* stashEntryChildrenIds({});
     const lastChildId = ids[ids.length - 1];
@@ -267,7 +286,7 @@ export const stashEntrySiblings = selector({
   name: "stashEntrySiblings",
   args: { taskId: v.string() },
   handler: function* stashEntrySiblings({ taskId }) {
-    const entry = yield* stashEntryById({ id: taskId });
+    const entry = yield* stashEntryByTaskId({ taskId });
     if (!entry)
       return [undefined, undefined] as [
         StashEntry | undefined,
@@ -276,13 +295,44 @@ export const stashEntrySiblings = selector({
 
     const sortedEntries = yield* allStashEntriesOrdered({});
 
-    const index = sortedEntries.findIndex((p) => p.id === taskId);
+    const index = sortedEntries.findIndex((p) => p.id === entry.id);
 
     const before = index > 0 ? sortedEntries[index - 1] : undefined;
     const after =
       index < sortedEntries.length - 1 ? sortedEntries[index + 1] : undefined;
 
     return [before, after] as [StashEntry | undefined, StashEntry | undefined];
+  },
+});
+
+export const stashEntryPlacementNeighbors = selector({
+  name: "stashEntryPlacementNeighbors",
+  args: {
+    taskId: v.string(),
+    excludeTaskId: v.optional(v.string()),
+  },
+  handler: function* stashEntryPlacementNeighbors({ taskId, excludeTaskId }) {
+    const entry = yield* stashEntryByTaskId({ taskId });
+    if (!entry) {
+      return [undefined, undefined] as const;
+    }
+
+    const limit = excludeTaskId === undefined ? 1 : 2;
+    const beforeEntries = yield* selectFrom(stashEntriesTable, "byTokenOrdered")
+      .where((q) => q.lt("orderToken", entry.orderToken))
+      .order("desc")
+      .limit(limit);
+    const afterEntries = yield* selectFrom(stashEntriesTable, "byTokenOrdered")
+      .where((q) => q.gt("orderToken", entry.orderToken))
+      .order("asc")
+      .limit(limit);
+
+    const isIncluded = (candidate: StashEntry) =>
+      candidate.taskId !== excludeTaskId;
+    return [
+      beforeEntries.find(isIncluded),
+      afterEntries.find(isIncluded),
+    ] as const;
   },
 });
 
@@ -298,37 +348,13 @@ export const stashEntryCanDrop = selector({
     entryId,
     dropId,
     dropModelType,
-  }): Generator<unknown, boolean, unknown> {
-    const model = yield* appById({ id: dropId, modelType: dropModelType });
-    if (!model) return false;
-
-    const entry = yield* stashEntryById({ id: entryId });
-    if (!entry) return false;
-
-    const task = yield* taskById({ id: entry.id });
-    if (!task) return false;
-
-    // Only allow dropping todo tasks
-    if (task.state === "done") return false;
-
-    // Check if dropping a task directly
-    if (isTask(model)) {
-      return model.state === "todo";
-    }
-
-    // Check if dropping a entry (task in daily list)
-    if (isDailyEntry(model)) {
-      const droppedTask = yield* taskById({ id: model.id });
-      return droppedTask !== undefined && droppedTask.state === "todo";
-    }
-
-    // Check if dropping a stash entry
-    if (isStashEntry(model)) {
-      const droppedTask = yield* taskById({ id: model.id });
-      return droppedTask !== undefined && droppedTask.state === "todo";
-    }
-
-    return false;
+  }): SelectorGenerator<boolean> {
+    return yield* appCanDrop({
+      id: entryId,
+      modelType: stashEntryType,
+      dropId,
+      dropModelType,
+    });
   },
 });
 
@@ -346,7 +372,7 @@ export const stashEntryHandleDrop = action({
     dropId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const canDropResult = yield* stashEntryCanDrop({
       entryId,
       dropId,
@@ -361,7 +387,7 @@ export const stashEntryHandleDrop = action({
     if (!dropItem) return;
 
     const [up, down] = yield* stashEntrySiblings({
-      taskId: entry.id,
+      taskId: entry.taskId,
     });
 
     let between: [string | undefined, string | undefined] = [
@@ -381,14 +407,14 @@ export const stashEntryHandleDrop = action({
     if (isTask(dropItem)) {
       yield* upsertStashEntry({
         entry: {
-          id: dropItem.id,
+          taskId: dropItem.id,
           orderToken,
         },
       });
     } else if (isDailyEntry(dropItem)) {
       yield* upsertStashEntry({
         entry: {
-          id: dropItem.id,
+          taskId: dropItem.taskId,
           orderToken,
         },
       });
@@ -396,7 +422,7 @@ export const stashEntryHandleDrop = action({
     } else if (isStashEntry(dropItem)) {
       yield* upsertStashEntry({
         entry: {
-          id: dropItem.id,
+          taskId: dropItem.taskId,
           orderToken,
         },
       });
@@ -414,15 +440,33 @@ export const deleteStashEntries = action({
   },
 });
 
+export const deleteStashEntriesByTaskIds = action({
+  name: "deleteStashEntriesByTaskIds",
+  args: { taskIds: v.array(v.string()) },
+  handler: function* deleteStashEntriesByTaskIds({ taskIds }) {
+    const entries = yield* stashEntriesByTaskIds({ taskIds });
+    if (entries.length > 0) {
+      yield* deleteRows(
+        stashEntriesTable,
+        entries.map((entry) => entry.id),
+      );
+    }
+  },
+});
+
 export const createStashEntry = action({
   name: "createStashEntry",
   args: {
-    entry: v.required(v.partial(stashEntriesTable.v()), ["id", "orderToken"]),
+    entry: v.required(v.partial(stashEntriesTable.v()), [
+      "taskId",
+      "orderToken",
+    ]),
   },
   handler: function* createStashEntry({ entry }) {
     const newEntry: StashEntry = {
       type: stashEntryType,
-      id: entry.id,
+      id: uuidv7(),
+      taskId: entry.taskId,
       orderToken: entry.orderToken,
       createdAt: Date.now(),
     };
@@ -438,14 +482,21 @@ export const updateStashEntry = action({
     id: v.string(),
     entry: v.partial(stashEntriesTable.v()),
   },
-  handler: function* updateStashEntry({
-    id,
-    entry,
-  }): Generator<unknown, void, unknown> {
+  handler: function* updateStashEntry({ id, entry }): ActionGenerator<void> {
     const entryInState = yield* stashEntryById({ id });
     if (!entryInState) throw new Error("Stash entry not found");
+    if (entry.taskId !== undefined && entry.taskId !== entryInState.taskId) {
+      throw new Error("Cannot change a stash entry taskId");
+    }
 
-    yield* upsertRows(stashEntriesTable, [{ ...entryInState, ...entry }]);
+    yield* upsertRows(stashEntriesTable, [
+      {
+        ...entryInState,
+        ...entry,
+        id: entryInState.id,
+        taskId: entryInState.taskId,
+      },
+    ]);
   },
 });
 
@@ -453,19 +504,22 @@ export const updateStashEntry = action({
 export const upsertStashEntry = action({
   name: "upsertStashEntry",
   args: {
-    entry: v.required(v.partial(stashEntriesTable.v()), ["id", "orderToken"]),
+    entry: v.required(v.partial(stashEntriesTable.v()), [
+      "taskId",
+      "orderToken",
+    ]),
   },
   handler: function* upsertStashEntry({ entry }) {
-    const existing = yield* stashEntryById({ id: entry.id });
+    const existing = yield* stashEntryByTaskId({ taskId: entry.taskId });
 
     if (existing) {
       yield* updateStashEntry({
-        id: entry.id,
+        id: existing.id,
         entry: {
           orderToken: entry.orderToken,
         },
       });
-      return yield* stashEntryByIdOrDefault({ id: entry.id });
+      return yield* stashEntryByIdOrDefault({ id: existing.id });
     }
 
     return yield* createStashEntry({ entry });
@@ -484,7 +538,7 @@ export const createStashEntrySibling = action({
     const task = yield* taskById({ id: taskId });
     if (!task) throw new Error("Task not found");
 
-    const entry = yield* stashEntryById({ id: taskId });
+    const entry = yield* stashEntryByTaskId({ taskId });
     if (!entry) throw new Error("Task not in stash");
 
     // Create task in project first
@@ -500,7 +554,7 @@ export const createStashEntrySibling = action({
 
     return yield* createStashEntry({
       entry: {
-        id: newTask.id,
+        taskId: newTask.id,
         orderToken: stashOrderToken,
       },
     });
@@ -512,7 +566,7 @@ export const removeFromStash = action({
   name: "removeFromStash",
   args: { taskId: v.string() },
   handler: function* removeFromStash({ taskId }) {
-    yield* deleteStashEntries({ ids: [taskId] });
+    yield* deleteStashEntriesByTaskIds({ taskIds: [taskId] });
   },
 });
 
@@ -523,10 +577,7 @@ export const addToStash = action({
     taskId: v.string(),
     position: orderPositionArg,
   },
-  handler: function* addToStash({
-    taskId,
-    position,
-  }): Generator<unknown, void, unknown> {
+  handler: function* addToStash({ taskId, position }): ActionGenerator<void> {
     const task = yield* taskById({ id: taskId });
     if (!task) throw new Error("Task not found");
 
@@ -554,7 +605,7 @@ export const addToStash = action({
 
     yield* upsertStashEntry({
       entry: {
-        id: taskId,
+        taskId,
         orderToken,
       },
     });
@@ -591,25 +642,13 @@ const stashColumnCanDrop = selector({
     _stashId,
     dropId,
     dropModelType,
-  }): Generator<unknown, boolean, unknown> {
-    const model = yield* appById({ id: dropId, modelType: dropModelType });
-    if (!model) return false;
-
-    if (isTask(model)) {
-      return model.state === "todo";
-    }
-
-    if (isDailyEntry(model)) {
-      const task = yield* taskById({ id: model.id });
-      return task !== undefined && task.state === "todo";
-    }
-
-    if (isStashEntry(model)) {
-      const task = yield* taskById({ id: model.id });
-      return task !== undefined && task.state === "todo";
-    }
-
-    return false;
+  }): SelectorGenerator<boolean> {
+    return yield* appCanDrop({
+      id: _stashId,
+      modelType: stashType,
+      dropId,
+      dropModelType,
+    });
   },
 });
 
@@ -627,7 +666,7 @@ const stashColumnHandleDrop = action({
     dropId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const drop = yield* appById({ id: dropId, modelType: dropModelType });
     if (!drop) return;
 
@@ -636,10 +675,10 @@ const stashColumnHandleDrop = action({
     if (isTask(drop)) {
       taskId = drop.id;
     } else if (isDailyEntry(drop)) {
-      taskId = drop.id;
+      taskId = drop.taskId;
       shouldDeleteEntry = true;
     } else if (isStashEntry(drop)) {
-      taskId = drop.id;
+      taskId = drop.taskId;
     } else {
       return;
     }
@@ -650,7 +689,7 @@ const stashColumnHandleDrop = action({
     });
 
     if (shouldDeleteEntry) {
-      yield* deleteDailyEntries({ ids: [taskId] });
+      yield* deleteDailyEntries({ ids: [dropId] });
     }
   },
 });
@@ -679,15 +718,18 @@ export const createTaskInStash = action({
     projectId: v.string(),
     position: orderPositionArg,
     sectionPosition: orderPositionArg,
+    taskAttrs: v.optional(v.partial(tasksTable.v())),
   },
   handler: function* createTaskInStash({
     projectId,
     position,
     sectionPosition,
-  }): Generator<unknown, Task, unknown> {
+    taskAttrs,
+  }): ActionGenerator<Task> {
     const task = yield* createProjectTask({
       projectId,
       position: sectionPosition,
+      taskAttrs,
     });
 
     yield* addToStash({

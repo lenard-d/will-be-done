@@ -26,6 +26,7 @@ import {
 import { SquareCheckboxIcon } from "@/components/ui/icons.tsx";
 import { ChecklistItems } from "@/components/Checklist/Checklist";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
+import { titleMarkdown, titleText } from "@/lib/plainTitle";
 
 export function TemplateBody({
   template,
@@ -71,7 +72,7 @@ export function TemplateBody({
     handleTitleKeyDown,
     textareaRef,
   } = useTitleEditing({
-    title: template.title,
+    title: titleText(template.title),
     setIsEditingTitle,
     onSave: useCallback(
       (trimmed: string) =>
@@ -79,7 +80,7 @@ export function TemplateBody({
           updateTemplate({
             id: templateId,
             template: {
-              title: trimmed,
+              title: titleMarkdown(trimmed),
             },
           }),
         ),

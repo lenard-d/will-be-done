@@ -8,6 +8,9 @@ pnpm-debug.log*
 lerna-debug.log*
 dbs
 db/
+/attachments/
+!apps/api/src/db/
+!apps/api/src/db/*.ts
 doit.sh
 
 .wrangler

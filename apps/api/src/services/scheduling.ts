@@ -1,4 +1,4 @@
-import { selectSync, syncDispatch } from "@will-be-done/hyperdb";
+import { asyncDispatch, selectAsync } from "@will-be-done/hyperdb";
 import {
   dailyListByDate,
   dailyEntryByTaskId,
@@ -10,46 +10,53 @@ import {
 import { getSpaceDatabase } from "./databaseAccess";
 import { ResourceNotFoundError } from "./errors";
 import { resolveCreatePosition, type Placement } from "./placement";
-import { toPublicTask, type PublicTask } from "./tasks";
+import { getTaskSchedule, toPublicTask, type PublicTask } from "./tasks";
 
 export interface ScheduledTaskResponse {
   task: PublicTask;
   date: string;
+  previousDate: string | null;
 }
 
-export function scheduleTask({
+export async function scheduleTask({
   spaceId,
   taskId,
   userId,
   date,
+  time,
   placement = { kind: "last" },
 }: {
   spaceId: string;
   taskId: string;
   userId: string;
   date: string;
+  time?: string | null;
   placement?: Placement;
-}): ScheduledTaskResponse {
-  const db = getSpaceDatabase(spaceId, userId);
-  const task = selectSync(db, { selector: taskById, args: { id: taskId } });
+}): Promise<ScheduledTaskResponse> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const task = await selectAsync(db, {
+    selector: taskById,
+    args: { id: taskId },
+  });
   if (!task) throw new ResourceNotFoundError("Task");
+  const previousDate = (await getTaskSchedule(db, taskId))?.date ?? null;
 
-  const dailyList = selectSync(db, {
+  const dailyList = await selectAsync(db, {
     selector: dailyListByDate,
     args: { date },
   });
   let position: ReturnType<typeof resolveCreatePosition>;
   if (placement.kind === "before" || placement.kind === "after") {
-    const anchor = selectSync(db, {
+    const anchor = await selectAsync(db, {
       selector: dailyEntryByTaskId,
       args: { taskId: placement.anchorId },
     });
     if (!dailyList || !anchor || anchor.dailyListId !== dailyList.id) {
       position = resolveCreatePosition({ entities: [], placement });
     } else {
-      const [before, after] = selectSync(db, {
+      const [before, after] = await selectAsync(db, {
         selector: dailyEntrySiblings,
-        args: { taskId: anchor.id },
+        args: { taskId: anchor.taskId },
       });
       position =
         placement.kind === "before"
@@ -60,19 +67,24 @@ export function scheduleTask({
     position = resolveCreatePosition({ entities: [], placement });
   }
 
-  syncDispatch(
+  const entry = await asyncDispatch(
     db,
     scheduleTaskAction({
       taskId,
       date,
       position,
+      ...(time === undefined ? {} : { time }),
     }),
   );
 
-  return { task: toPublicTask(db, task), date };
+  return {
+    task: toPublicTask(task, { date, time: entry?.time ?? null }),
+    date,
+    previousDate,
+  };
 }
 
-export function clearTaskSchedule({
+export async function clearTaskSchedule({
   spaceId,
   taskId,
   userId,
@@ -80,10 +92,15 @@ export function clearTaskSchedule({
   spaceId: string;
   taskId: string;
   userId: string;
-}): void {
-  const db = getSpaceDatabase(spaceId, userId);
-  const task = selectSync(db, { selector: taskById, args: { id: taskId } });
+}): Promise<string | null> {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const task = await selectAsync(db, {
+    selector: taskById,
+    args: { id: taskId },
+  });
   if (!task) throw new ResourceNotFoundError("Task");
+  const previousDate = (await getTaskSchedule(db, taskId))?.date ?? null;
 
-  syncDispatch(db, removeFromDailyList({ taskId }));
+  await asyncDispatch(db, removeFromDailyList({ taskId }));
+  return previousDate;
 }

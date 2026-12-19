@@ -1,4 +1,4 @@
-import { selectSync, syncDispatch } from "@will-be-done/hyperdb";
+import { asyncDispatch, selectAsync } from "@will-be-done/hyperdb";
 import {
   allTasksColumnById,
   allTasksColumns,
@@ -18,20 +18,27 @@ function publicColumn({ id, title, createdAt, filtersJson }: AllTasksColumn) {
   return { id, title, createdAt, filtersJson };
 }
 
-function requireColumn(db: ReturnType<typeof getSpaceDatabase>, id: string) {
-  const column = selectSync(db, { selector: allTasksColumnById, args: { id } });
+type SpaceDatabase = Awaited<ReturnType<typeof getSpaceDatabase>>;
+
+async function requireColumn(db: SpaceDatabase, id: string) {
+  const column = await selectAsync(db, {
+    selector: allTasksColumnById,
+    args: { id },
+  });
   if (!column) throw new ResourceNotFoundError("All tasks column");
   return column;
 }
 
-export function listAllTasksColumns({ spaceId, userId }: Access) {
-  const db = getSpaceDatabase(spaceId, userId);
-  return selectSync(db, { selector: allTasksColumns, args: {} }).map(
-    publicColumn,
-  );
+export async function listAllTasksColumns({ spaceId, userId }: Access) {
+  const db = await getSpaceDatabase(spaceId, userId);
+  const columns = await selectAsync(db, {
+    selector: allTasksColumns,
+    args: {},
+  });
+  return columns.map(publicColumn);
 }
 
-export function createAllTasksColumn({
+export async function createAllTasksColumn({
   spaceId,
   userId,
   ...draft
@@ -40,12 +47,12 @@ export function createAllTasksColumn({
   filtersJson: string;
   afterId?: string;
 }) {
-  const db = getSpaceDatabase(spaceId, userId);
-  if (draft.afterId !== undefined) requireColumn(db, draft.afterId);
-  return publicColumn(syncDispatch(db, createColumn(draft)));
+  const db = await getSpaceDatabase(spaceId, userId);
+  if (draft.afterId !== undefined) await requireColumn(db, draft.afterId);
+  return publicColumn(await asyncDispatch(db, createColumn(draft)));
 }
 
-export function updateAllTasksColumn({
+export async function updateAllTasksColumn({
   spaceId,
   userId,
   columnId,
@@ -54,14 +61,14 @@ export function updateAllTasksColumn({
   title?: string;
   filtersJson?: string;
 }) {
-  const db = getSpaceDatabase(spaceId, userId);
-  requireColumn(db, columnId);
+  const db = await getSpaceDatabase(spaceId, userId);
+  await requireColumn(db, columnId);
   return publicColumn(
-    syncDispatch(db, updateColumn({ id: columnId, ...updates })),
+    await asyncDispatch(db, updateColumn({ id: columnId, ...updates })),
   );
 }
 
-export function moveAllTasksColumn({
+export async function moveAllTasksColumn({
   spaceId,
   userId,
   columnId,
@@ -69,22 +76,26 @@ export function moveAllTasksColumn({
 }: ColumnAccess & {
   direction: "left" | "right";
 }) {
-  const db = getSpaceDatabase(spaceId, userId);
-  requireColumn(db, columnId);
+  const db = await getSpaceDatabase(spaceId, userId);
+  await requireColumn(db, columnId);
   return publicColumn(
-    syncDispatch(db, moveColumn({ id: columnId, direction })),
+    await asyncDispatch(db, moveColumn({ id: columnId, direction })),
   );
 }
 
-export function deleteAllTasksColumn({
+export async function deleteAllTasksColumn({
   spaceId,
   userId,
   columnId,
 }: ColumnAccess) {
-  const db = getSpaceDatabase(spaceId, userId);
-  requireColumn(db, columnId);
-  if (selectSync(db, { selector: allTasksColumns, args: {} }).length <= 1) {
+  const db = await getSpaceDatabase(spaceId, userId);
+  await requireColumn(db, columnId);
+  const columns = await selectAsync(db, {
+    selector: allTasksColumns,
+    args: {},
+  });
+  if (columns.length <= 1) {
     throw new ConflictError("The final All tasks column cannot be deleted");
   }
-  syncDispatch(db, deleteColumn({ id: columnId }));
+  await asyncDispatch(db, deleteColumn({ id: columnId }));
 }
