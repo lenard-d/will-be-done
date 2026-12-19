@@ -17,6 +17,10 @@ import { CommandPalette } from "@/components/CommandPalette/CommandPalette.tsx";
 import { SpaceSettingsModal } from "@/components/SpaceSettings/SpaceSettingsModal";
 import { useSpaceSettingsStore } from "@/components/SpaceSettings/spaceSettingsStore";
 import { useEffect } from "react";
+import {
+  InitialSyncGate,
+  LoadingScreen,
+} from "@/components/Layout/InitialSyncGate";
 
 export const Route = createFileRoute("/spaces/$spaceId")({
   component: RouteComponent,
@@ -28,22 +32,20 @@ export const Route = createFileRoute("/spaces/$spaceId")({
   loader: ({ context }) => {
     return context.spaceDbPromise;
   },
+  pendingComponent: () => <LoadingScreen label="Loading space" />,
 });
 
 async function loadSpaceDb(spaceId: string) {
-  const isDemo = isDemoMode();
+  if (isDemoMode()) return initDbStore(demoSpaceDBConfig());
 
-  if (!isDemo && !authUtils.isAuthenticated()) {
+  const userId = authUtils.getUserId();
+  if (!authUtils.isAuthenticated() || !userId) {
     throw redirect({ to: "/login" });
   }
 
-  if (!isDemo) {
-    authUtils.setLastUsedSpaceId(spaceId);
-  }
-
-  const config = isDemo ? demoSpaceDBConfig() : spaceDBConfig(spaceId);
-
-  return initDbStore(config);
+  authUtils.setLastUsedSpaceId(spaceId);
+  // The member's user ID marks who created new rows.
+  return initDbStore(spaceDBConfig(spaceId, { kind: "member", userId }));
 }
 
 function RouteComponent() {
@@ -53,22 +55,24 @@ function RouteComponent() {
   return (
     <DBProvider value={newStore as SubscribableDB}>
       <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme">
-        <KeyPressedCtxProvider>
-          <div className="relative h-full">
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-0 h-10 [app-region:drag]" />
+        <InitialSyncGate>
+          <KeyPressedCtxProvider>
+            <div className="relative h-full">
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-0 h-10 [app-region:drag]" />
 
-            <GlobalListener />
-            <CommandPalette />
-            <ResetFocusOnNavigate />
+              <GlobalListener />
+              <CommandPalette />
+              <ResetFocusOnNavigate />
 
-            <Outlet />
-            <SpaceSettingsModal
-              open={open}
-              spaceName={spaceName}
-              onClose={closeSettings}
-            />
-          </div>
-        </KeyPressedCtxProvider>
+              <Outlet />
+              <SpaceSettingsModal
+                open={open}
+                spaceName={spaceName}
+                onClose={closeSettings}
+              />
+            </div>
+          </KeyPressedCtxProvider>
+        </InitialSyncGate>
       </ThemeProvider>
     </DBProvider>
   );
