@@ -59,6 +59,7 @@ import {
   createTaskTemplateFromTask,
   dailyListType,
   dailyEntryDateOfTask,
+  dailyEntryByTaskId,
   deleteTasks,
   discardBlankTask,
   getDMY,
@@ -76,6 +77,7 @@ import {
   removeFromDailyList,
   STASH_ID,
   stashEntryType,
+  stashEntryByTaskId,
   stashType,
   type Task,
   taskById,
@@ -132,24 +134,24 @@ export const DropTaskIndicator = ({
 };
 
 const getFocusKeyForColumnMoveTarget = (
-  taskId: string,
+  targetModelId: string,
   sourceModelType: ListItemType,
   targetColumnModelType: string,
   fallbackKey: ReturnType<typeof buildFocusKey>,
 ) => {
   if (targetColumnModelType === stashType) {
-    return buildFocusKey(taskId, stashEntryType);
+    return buildFocusKey(targetModelId, stashEntryType);
   }
 
   if (targetColumnModelType === dailyListType) {
-    return buildFocusKey(taskId, dailyEntryType);
+    return buildFocusKey(targetModelId, dailyEntryType);
   }
 
   if (
     targetColumnModelType === projectSectionType &&
     (sourceModelType === dailyEntryType || sourceModelType === stashEntryType)
   ) {
-    return buildFocusKey(taskId, taskType);
+    return buildFocusKey(targetModelId, taskType);
   }
 
   return fallbackKey;
@@ -359,16 +361,10 @@ export const PreloadedTaskComp = ({
 
       if (!dropTarget) return;
 
-      const targetFocusKey = getFocusKeyForColumnMoveTarget(
-        listItem.id,
-        listItem.type,
-        dropTarget.targetColumnModel.type,
-        focusableItemKey,
-      );
       const { id, type } = parseColumnKey(dropTarget.targetKey);
 
-      const moveItem = () =>
-        dispatch(
+      void (async () => {
+        await dispatch(
           appHandleDrop({
             id: id,
             modelType: type as AnyModelType,
@@ -377,37 +373,55 @@ export const PreloadedTaskComp = ({
             edge: dropTarget.edge,
           }),
         );
-      if (isTask(item)) {
-        void moveItem();
-      } else {
-        void moveItem();
-      }
 
-      setTimeout(() => {
-        if (targetFocusKey !== focusableItemKey) {
-          useFocusStore.getState().focusByKey(targetFocusKey);
-          return;
-        }
-
-        const el = document.querySelector<HTMLElement>(
-          `[data-focusable-key="${focusableItemKey}"]`,
-        );
-        if (el) {
-          el.focus();
-          el.scrollIntoView({
-            behavior: "smooth",
-            block: "center",
-            inline: "center",
+        let targetModelId = taskId;
+        if (dropTarget.targetColumnModel.type === stashType) {
+          const entry = await select({
+            selector: stashEntryByTaskId,
+            args: { taskId },
           });
+          if (entry) targetModelId = entry.id;
+        } else if (dropTarget.targetColumnModel.type === dailyListType) {
+          const entry = await select({
+            selector: dailyEntryByTaskId,
+            args: { taskId },
+          });
+          if (entry) targetModelId = entry.id;
         }
-      }, 0);
+        const targetFocusKey = getFocusKeyForColumnMoveTarget(
+          targetModelId,
+          listItem.type,
+          dropTarget.targetColumnModel.type,
+          focusableItemKey,
+        );
+
+        setTimeout(() => {
+          if (targetFocusKey !== focusableItemKey) {
+            useFocusStore.getState().focusByKey(targetFocusKey);
+            return;
+          }
+
+          const el = document.querySelector<HTMLElement>(
+            `[data-focusable-key="${focusableItemKey}"]`,
+          );
+          if (el) {
+            el.focus();
+            el.scrollIntoView({
+              behavior: "smooth",
+              block: "center",
+              inline: "center",
+            });
+          }
+        }, 0);
+      })();
     },
     [
       listItem.id,
       listItem.type,
       dispatch,
       focusableItemKey,
-      item,
+      select,
+      taskId,
       taskSorting?.focusScope,
     ],
   );
@@ -458,6 +472,10 @@ export const PreloadedTaskComp = ({
       if (!targetKey) return;
 
       const { id, type } = parseColumnKey(targetKey);
+      const targetColumnModelType = document
+        .querySelector(`[data-focusable-key="${targetKey}"]`)
+        ?.closest("[data-focus-column]")
+        ?.getAttribute("data-column-model-type");
       const edge: Edge = crossedBoundary
         ? direction === "up"
           ? "bottom"
@@ -466,8 +484,8 @@ export const PreloadedTaskComp = ({
           ? "top"
           : "bottom";
 
-      const moveItem = () =>
-        dispatch(
+      void (async () => {
+        await dispatch(
           appHandleDrop({
             id: id,
             modelType: type,
@@ -476,34 +494,56 @@ export const PreloadedTaskComp = ({
             edge: edge,
           }),
         );
-      if (isTask(item)) {
-        void moveItem();
-      } else {
-        void moveItem();
-      }
 
-      setTimeout(() => {
-        const el = document.querySelector<HTMLElement>(
-          `[data-focusable-key="${focusableItemKey}"]`,
-        );
-        if (el) {
-          el.focus();
-          el.scrollIntoView({
-            behavior: "smooth",
-            block: "center",
-            inline: "center",
+        let targetModelId = taskId;
+        if (targetColumnModelType === stashType) {
+          const entry = await select({
+            selector: stashEntryByTaskId,
+            args: { taskId },
           });
+          if (entry) targetModelId = entry.id;
+        } else if (targetColumnModelType === dailyListType) {
+          const entry = await select({
+            selector: dailyEntryByTaskId,
+            args: { taskId },
+          });
+          if (entry) targetModelId = entry.id;
         }
-      }, 0);
+        const targetFocusKey = getFocusKeyForColumnMoveTarget(
+          targetModelId,
+          listItem.type,
+          targetColumnModelType ?? "",
+          focusableItemKey,
+        );
+
+        setTimeout(() => {
+          if (targetFocusKey !== focusableItemKey) {
+            useFocusStore.getState().focusByKey(targetFocusKey);
+            return;
+          }
+
+          const el = document.querySelector<HTMLElement>(
+            `[data-focusable-key="${focusableItemKey}"]`,
+          );
+          if (el) {
+            el.focus();
+            el.scrollIntoView({
+              behavior: "smooth",
+              block: "center",
+              inline: "center",
+            });
+          }
+        }, 0);
+      })();
     },
     [
       listItem.id,
       listItem.type,
       dispatch,
       focusableItemKey,
-      item,
-      taskSorting,
+      select,
       taskId,
+      taskSorting,
     ],
   );
 
@@ -882,7 +922,7 @@ export const PreloadedTaskComp = ({
         return runShortcutAction(
           () => {
             useItemDetailsOpen.getState().setOpen(true);
-            useItemDetailsEditRequest.getState().editDescription(listItem.id);
+            useItemDetailsEditRequest.getState().editDescription(taskId);
           },
           { skipActionsCloseAutoFocus: true },
         );
@@ -899,7 +939,7 @@ export const PreloadedTaskComp = ({
     },
     [
       item,
-      listItem.id,
+      taskId,
       listItem.type,
       dispatch,
       focusableItemKey,
@@ -919,7 +959,6 @@ export const PreloadedTaskComp = ({
       isActionsOpen,
       isDatePickerOpen,
       isFocused,
-      taskId,
     ],
   );
 
@@ -1010,6 +1049,7 @@ export const PreloadedTaskComp = ({
             taskSortCalendar: taskSorting.calendar,
             blockManualTaskSort: taskSorting.blockManual,
             taskSortFocusScope: taskSorting.focusScope,
+            taskSortTaskId: taskId,
           }
         : {}),
     };
@@ -1104,7 +1144,15 @@ export const PreloadedTaskComp = ({
         },
       }),
     );
-  }, [dispatch, select, listItem.id, listItem.type, section.id, taskSorting]);
+  }, [
+    dispatch,
+    select,
+    listItem.id,
+    listItem.type,
+    section.id,
+    taskId,
+    taskSorting,
+  ]);
 
   const focusTitleTextarea = useCallback(() => {
     const textarea = titleTextareaRef.current;

@@ -33,7 +33,7 @@ import {
   allProjectsSorted,
   allTasksForDisplay,
   allTasks,
-  stashEntryAllIds,
+  stashEntryAllTaskIds,
   archiveHabit,
   createProject,
   dailyEntryType,
@@ -49,6 +49,7 @@ import {
   toggleHabitToday,
   toggleTaskState,
   scheduleTask,
+  itemByListItemId,
 } from "@will-be-done/slices/space";
 import {
   CommandDialog,
@@ -267,7 +268,7 @@ export function CommandPalette() {
     args: {},
   });
   const { data: stashTaskIds = [] } = useAsyncSelector({
-    selector: stashEntryAllIds,
+    selector: stashEntryAllTaskIds,
     args: {},
   });
   const stashedTaskIds = useMemo(() => new Set(stashTaskIds), [stashTaskIds]);
@@ -293,15 +294,28 @@ export function CommandPalette() {
     () => (focusItemKey ? parseColumnKey(focusItemKey) : null),
     [focusItemKey],
   );
+  const focusedListItemType =
+    focusedItem?.type === taskType ||
+    focusedItem?.type === dailyEntryType ||
+    focusedItem?.type === stashEntryType
+      ? focusedItem.type
+      : null;
+  // Day and Stash entries have their own IDs; commands act on the task.
+  const { data: focusedListItem } = useAsyncSelector({
+    selector: itemByListItemId,
+    args: {
+      id: focusedListItemType ? (focusedItem?.id ?? "") : "",
+      modelType: focusedListItemType ?? taskType,
+    },
+    enabled: !!focusedListItemType,
+  });
+  const focusedTaskId = focusedListItemType ? focusedListItem?.id : undefined;
   const focusedTask = useMemo(
     () =>
-      focusedItem &&
-      (focusedItem.type === taskType ||
-        focusedItem.type === dailyEntryType ||
-        focusItemKey?.startsWith(`${stashEntryType}^^`))
-        ? tasks.find((task) => task.id === focusedItem.id)
+      focusedTaskId
+        ? tasks.find((task) => task.id === focusedTaskId)
         : undefined,
-    [focusItemKey, focusedItem, tasks],
+    [focusedTaskId, tasks],
   );
   const focusedHabit = useMemo(
     () =>

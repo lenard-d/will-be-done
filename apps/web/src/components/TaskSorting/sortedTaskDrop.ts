@@ -28,18 +28,23 @@ export function sortedTaskDrop({
     sourceDailyListId !== target.taskSortDailyListId
   )
     return { handled: false };
+  // A day row's model is its DailyEntry, so it also names its task.
+  const targetTaskId =
+    typeof target.taskSortTaskId === "string"
+      ? target.taskSortTaskId
+      : target.modelId;
   if (
     target.taskSortMode !== "date" ||
     typeof target.taskSortDailyListId !== "string" ||
     sourceDailyListId !== target.taskSortDailyListId ||
-    typeof target.modelId !== "string"
+    typeof targetTaskId !== "string"
   )
     return { handled: true };
   return {
     handled: true,
     action: reorderDailyEntry({
       taskId: sourceId,
-      targetTaskId: target.modelId,
+      targetTaskId,
       edge,
     }),
   };

@@ -8,7 +8,10 @@ import {
   stashEntryType,
   habitById,
   habitType,
+  itemByListItemId,
   itemExists,
+  taskTemplateType,
+  taskType,
   isHabit,
   isTask,
   isTaskTemplate,
@@ -37,26 +40,32 @@ export function ItemDetails() {
   const [isResizing, setIsResizing] = useState(false);
   const focusKey = useFocusStore((s) => s.focusItemKey);
   const parsed = focusKey ? parseColumnKey(focusKey) : null;
-  const isItemFocused =
-    parsed?.type === "task" ||
+  const listItemType =
+    parsed?.type === taskType ||
     parsed?.type === dailyEntryType ||
     parsed?.type === stashEntryType ||
-    parsed?.type === "template" ||
-    parsed?.type === habitType;
-  const itemId = isItemFocused ? parsed.id : null;
-  const { data: taskItemExists = false } = useAsyncSelector({
-    selector: itemExists,
-    args: { id: itemId ?? "" },
-    enabled: !!itemId && parsed?.type !== habitType,
-    defaultValue: false,
+    parsed?.type === taskTemplateType
+      ? parsed.type
+      : null;
+  // Day and Stash entries have their own IDs; details show the task behind.
+  const { data: focusedItem } = useAsyncSelector({
+    selector: itemByListItemId,
+    args: {
+      id: listItemType ? (parsed?.id ?? "") : "",
+      modelType: listItemType ?? taskType,
+    },
+    enabled: !!listItemType,
   });
+  const habitId = parsed?.type === habitType ? parsed.id : null;
   const { data: focusedHabit } = useAsyncSelector({
     selector: habitById,
-    args: { id: itemId ?? "" },
-    enabled: !!itemId && parsed?.type === habitType,
+    args: { id: habitId ?? "" },
+    enabled: !!habitId,
   });
-  const isVisible =
-    parsed?.type === habitType ? isHabit(focusedHabit) : taskItemExists;
+  const itemId = habitId ?? (listItemType ? (focusedItem?.id ?? null) : null);
+  const isVisible = habitId
+    ? isHabit(focusedHabit)
+    : !!listItemType && !!focusedItem;
 
   const width = useItemDetailsSize((s) => s.width);
   const setWidth = useItemDetailsSize((s) => s.setWidth);
