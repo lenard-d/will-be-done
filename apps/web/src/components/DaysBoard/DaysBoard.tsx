@@ -15,6 +15,7 @@ import {
   doneDailyEntryChildrenForDisplay,
   dailyEntryType,
   inboxProjectId,
+  parseDMY,
 } from "@will-be-done/slices/space";
 import { cn } from "@/lib/utils.ts";
 import { buildFocusKey, useFocusStore } from "@/store/focusSlice.ts";
@@ -88,10 +89,10 @@ const ColumnView = ({
       header={
         <ColumnTitle
           count={itemsForDisplay.length}
-          meta={format(dailyList.date, "MMM d")}
+          meta={format(parseDMY(dailyList.date), "MMM d")}
           isCurrent={isToday}
         >
-          {format(dailyList.date, "EEEE")}
+          {format(parseDMY(dailyList.date), "EEEE")}
         </ColumnTitle>
       }
       columnModelId={dailyList.id}
