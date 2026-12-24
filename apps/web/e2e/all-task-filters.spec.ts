@@ -103,6 +103,9 @@ test("combines state, project, column and planned day, and keeps filters per spa
 test("filters an exact day and inclusive range while keeping new task editing visible", async ({
   page,
 }) => {
+  // The calendar opens on the current month, and the dates below are in
+  // October 2026. Time still runs from this start.
+  await page.clock.install({ time: new Date("2026-10-11T12:00:00") });
   const space = uniqueE2EName("Date filters");
   await signupUser(page);
   await createSpace(page, space);
@@ -119,6 +122,10 @@ test("filters an exact day and inclusive range while keeping new task editing vi
     .getByRole("button", { name: /Thursday, October 8th, 2026/ })
     .click();
   await page.keyboard.press("Escape");
+  // A closing popover takes the next Escape until its fade-out ends.
+  await expect(
+    page.getByRole("dialog", { name: "Planned day filter" }),
+  ).toHaveCount(0);
   await expect(rows(page)).toHaveText([/Scheduled 2026-10-08/]);
   await page.keyboard.press("Escape");
   await openTaskOptions(page);
