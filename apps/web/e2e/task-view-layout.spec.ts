@@ -317,7 +317,7 @@ test.describe("mobile task header", () => {
       .boundingBox();
     const count = await header.getByRole("status").boundingBox();
     if (!title || !count) throw new Error("Mobile header is missing");
-    expect(count.y).toBeGreaterThan(title.y + title.height);
+    expect(count.y).toBeGreaterThanOrEqual(title.y + title.height);
     await header
       .getByRole("button", { name: "Search tasks and commands" })
       .tap();

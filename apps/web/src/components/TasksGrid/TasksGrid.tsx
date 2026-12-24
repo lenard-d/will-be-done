@@ -3,7 +3,15 @@ import invariant from "tiny-invariant";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { cn } from "@/lib/utils";
-import { useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
+import { Ellipsis } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { DndModelData, isModelDNDData } from "@/lib/dnd/models";
 import { AnyModelType } from "@will-be-done/slices/space";
 import { PlusIcon } from "@/components/ui/icons.tsx";
@@ -47,6 +55,13 @@ export const TasksColumnGrid = ({
   );
 };
 
+/** True for column actions that render as rows of the "Column actions" menu. */
+const InColumnMenuContext = createContext(false);
+
+/**
+ * One column action. An icon button by default; on phones, where a row of
+ * icons does not fit beside the title, a labelled row in the actions menu.
+ */
 export const TasksColumnAction = ({
   label,
   disabled,
@@ -59,20 +74,57 @@ export const TasksColumnAction = ({
   className?: string;
   onClick: () => void;
   children: React.ReactNode;
+}) => {
+  if (use(InColumnMenuContext)) {
+    return (
+      <DropdownMenuItem
+        className="min-h-11 gap-3"
+        disabled={disabled}
+        onSelect={onClick}
+      >
+        {children}
+        {label}
+      </DropdownMenuItem>
+    );
+  }
+  return (
+    <button
+      className={cn(
+        "flex size-11 sm:size-7 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content disabled:cursor-default disabled:opacity-30",
+        className,
+      )}
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+};
+
+const ColumnActionsMenu = ({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
 }) => (
-  <button
-    className={cn(
-      "flex size-11 sm:size-7 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content disabled:cursor-default disabled:opacity-30",
-      className,
-    )}
-    type="button"
-    title={label}
-    aria-label={label}
-    disabled={disabled}
-    onClick={onClick}
-  >
-    {children}
-  </button>
+  <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild>
+      <button
+        type="button"
+        aria-label={label}
+        className="flex size-11 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content"
+      >
+        <Ellipsis className="size-4" aria-hidden />
+      </button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      <InColumnMenuContext value={true}>{children}</InColumnMenuContext>
+    </DropdownMenuContent>
+  </DropdownMenu>
 );
 
 // Column actions show on hover or keyboard focus on desktop and always on
@@ -97,6 +149,7 @@ export const TasksColumn = ({
   onAddClick,
   addButtonLabel = "Add item",
   actions,
+  actionsLabel = "Column actions",
   pinnedActions,
   canDrop,
   isCurrent = false,
@@ -110,14 +163,26 @@ export const TasksColumn = ({
   panelWidth?: number | string;
   onAddClick?: () => void;
   addButtonLabel?: string;
-  /** Hidden until hover or focus on desktop: rename, move, delete. */
+  /**
+   * Rename, move, delete. Pass `TasksColumnAction`s: hidden until hover or
+   * focus on desktop, collected in one menu on phones.
+   */
   actions?: React.ReactNode;
+  /** Name of the phone menu that holds `actions`. */
+  actionsLabel?: string;
   /** Always visible, for controls that show state, such as filters. */
   pinnedActions?: React.ReactNode;
   canDrop?: (data: DndModelData) => boolean;
   /** Marks today's column on the timeline with a light accent wash. */
   isCurrent?: boolean;
 }) => {
+  const isMobile = useIsMobile();
+  const columnActions =
+    actions && isMobile ? (
+      <ColumnActionsMenu label={actionsLabel}>{actions}</ColumnActionsMenu>
+    ) : (
+      actions
+    );
   const columnRef = useRef<HTMLDivElement>(null);
   const scrollableRef = useRef<HTMLDivElement>(null);
   const [dndState, setDndState] = useState<DailyListDndState>(idle);
@@ -212,17 +277,17 @@ export const TasksColumn = ({
                 <PlusIcon />
               </TasksColumnAction>
             )}
-            {actions}
+            {columnActions}
           </div>
         </div>
       ) : (
-        <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 px-1">
+        <div className="flex min-h-10 shrink-0 items-center gap-1 px-1 sm:flex-wrap">
           <button
             type="button"
             aria-expanded={true}
             title="Collapse column"
             className={cn(
-              "flex min-w-32 max-w-full cursor-pointer items-baseline gap-2 rounded-md px-1.5 py-1 text-left hover:bg-surface-elevated",
+              "flex min-w-0 max-w-full cursor-pointer items-baseline gap-2 rounded-md px-1.5 py-1 text-left sm:min-w-32 hover:bg-surface-elevated",
               headerRingClassName,
             )}
             onClick={onHideClick}
@@ -236,7 +301,7 @@ export const TasksColumn = ({
                 actionsVisibilityClassName,
               )}
             >
-              {actions}
+              {columnActions}
               {onAddClick && (
                 <TasksColumnAction label={addButtonLabel} onClick={onAddClick}>
                   <PlusIcon />
