@@ -1,5 +1,7 @@
 name: CI
 
+# Upstream uses Blacksmith runners. Forks fall back to GitHub-hosted runners.
+
 on:
   push:
     branches: [main]
@@ -8,7 +10,7 @@ on:
 
 jobs:
   format:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ github.repository_owner == 'will-be-done' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -31,7 +33,7 @@ jobs:
         run: pnpm format:check
 
   lint-and-typecheck:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ github.repository_owner == 'will-be-done' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -53,7 +55,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -74,7 +76,7 @@ jobs:
 
   openapi-compatibility:
     if: github.event_name == 'pull_request'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ github.repository_owner == 'will-be-done' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -103,7 +105,7 @@ jobs:
           review: false
 
   web-e2e:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ github.repository_owner == 'will-be-done' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -121,7 +123,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -143,7 +145,7 @@ jobs:
           if-no-files-found: ignore
 
   desktop-changes:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ github.repository_owner == 'will-be-done' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     outputs:
       changed: ${{ steps.desktop.outputs.changed }}
 
@@ -188,7 +190,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

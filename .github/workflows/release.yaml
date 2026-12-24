@@ -15,6 +15,8 @@ env:
 
 jobs:
   validate-tag:
+    # Publishes upstream's images and releases, so forks skip it.
+    if: github.repository == 'will-be-done/will-be-done'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     outputs:
       version: ${{ steps.extract.outputs.version }}
@@ -140,6 +142,8 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
