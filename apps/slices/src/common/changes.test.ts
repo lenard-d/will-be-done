@@ -2558,6 +2558,24 @@ describe("rich text fields", () => {
     expect(committedOperations).toBe(0);
   });
 
+  // Undo restores a text as it was written. Rewriting it to the doc's Markdown
+  // would look like another device's edit and block the next undo step.
+  it("keeps the winning text as written when the doc means the same", () => {
+    const titleDoc = edit(0, "Please ");
+    const synced = changeset(
+      { title: "Please Buy milk", titleDoc },
+      "0000000020-0001-left",
+      "left",
+    );
+    const restored = changeset(
+      { title: "Please Buy milk ", titleDoc },
+      "0000000030-0001-left",
+      "left",
+    );
+
+    expect(readRow(setup(synced, restored))!.title).toBe("Please Buy milk ");
+  });
+
   it("treats a malformed incoming doc as missing", () => {
     const malformed = changeset(
       { title: "Broken", titleDoc: "not a yjs doc" },

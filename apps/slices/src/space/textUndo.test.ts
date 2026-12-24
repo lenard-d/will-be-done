@@ -23,6 +23,7 @@ import {
   richTextDocToMarkdown,
 } from "../common/richText";
 import { alignTextDocs } from "./alignTextDocs";
+import { alignItemRichText } from "./richTextItems";
 
 const action = createAction();
 const selector = createSelector();
@@ -104,6 +105,18 @@ describe("plain-text undo", () => {
     // Aligning is not a history step, so redo still works.
     execSync(history.redo());
     expect(read()?.title).toBe("New title");
+  });
+
+  // Undefined is not a storable value, so a missing doc must stay omitted.
+  test("aligns a task that has a title doc but no description doc", () => {
+    const { db, history, read } = setup();
+
+    syncDispatch(db, updateTask({ id: "t1", task: { title: "New title" } }));
+    execSync(history.undo());
+    const aligned = alignItemRichText(read()!);
+
+    expect(Object.keys(aligned)).not.toContain("contentDoc");
+    expect(richTextDocToMarkdown(aligned.titleDoc!, "title")).toBe("Old title");
   });
 
   test("keeps the undone text when another device edited the same doc", () => {

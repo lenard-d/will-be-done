@@ -2,6 +2,7 @@ import {
   asyncDispatch,
   createAction,
   DB,
+  deleteRows,
   execAsync,
   insert,
   PreloadedHybridDB,
@@ -9,14 +10,17 @@ import {
   selectFrom,
   SubscribableDB,
   upsert,
+  v,
 } from "@will-be-done/hyperdb";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import { isUndoReplay } from "@will-be-done/hyperdb/undo";
 import {
+  dailyEntriesTable,
   dailyListsTable,
   projectById,
   projectsTable,
   registeredSpaceSyncableTables,
+  type DailyEntry,
   type DailyList,
   type Project,
 } from "@will-be-done/slices/space";
@@ -37,6 +41,21 @@ const saveProject = action({
   args: { project: projectsTable.v() },
   handler: function* ({ project }) {
     yield* upsert(projectsTable, [project]);
+  },
+});
+
+const saveDailyEntry = action({
+  name: "undoTestSaveDailyEntry",
+  args: { entry: dailyEntriesTable.v() },
+  handler: function* ({ entry }) {
+    yield* upsert(dailyEntriesTable, [entry]);
+  },
+});
+const removeDailyEntry = action({
+  name: "undoTestRemoveDailyEntry",
+  args: { id: v.string() },
+  handler: function* ({ id }) {
+    yield* deleteRows(dailyEntriesTable, [id]);
   },
 });
 
@@ -125,5 +144,37 @@ describe("replayHistory", () => {
 
     await replayHistory(db, "undo");
     expect(await title("project-2")).toBe(undefined);
+  });
+
+  it("skips a step the database rejects instead of blocking earlier ones", async () => {
+    const { db, save, title } = await setup();
+    const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+    const entry: DailyEntry = {
+      type: "dailyEntry",
+      id: "entry-1",
+      taskId: "task-1",
+      dailyListId: coldDailyList.id,
+      orderToken: "a0",
+      createdAt: 0,
+    };
+
+    await save("First");
+    await save("Second");
+    await asyncDispatch(db, saveDailyEntry({ entry }));
+    await asyncDispatch(db, removeDailyEntry({ id: entry.id }));
+    // Another device schedules the task again: a task has one daily entry.
+    await asyncDispatch(
+      db.withTraits({ type: "skip-sync" }),
+      saveDailyEntry({ entry: { ...entry, id: "entry-2" } }),
+    );
+
+    expect(await replayHistory(db, "undo")).toBe(undefined);
+    expect(reported).toHaveBeenCalled();
+    reported.mockRestore();
+
+    // The rejected step is gone, so undo reaches the edits before it.
+    await replayHistory(db, "undo");
+    await replayHistory(db, "undo");
+    expect(await title()).toBe("First");
   });
 });
