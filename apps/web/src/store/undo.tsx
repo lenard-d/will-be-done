@@ -11,6 +11,8 @@ import {
   type UndoManager,
 } from "@will-be-done/hyperdb/undo";
 import {
+  alignTextDocs,
+  isAlignableTextTable,
   loadSpaceBackup,
   registeredSpaceSyncableTables,
 } from "@will-be-done/slices/space";
@@ -54,6 +56,19 @@ const enqueue = <T,>(
   return result;
 };
 
+// Undo restores plain text but keeps each Yjs doc. Edit the docs forward to
+// the restored text, so edits from other devices merge with it.
+const alignReplayedTextDocs = async (db: SubscribableDB, event: UndoEvent) => {
+  // Rows the step deleted are skipped by the action.
+  const rows = event.changes.flatMap(({ table: { tableName }, id }) =>
+    isAlignableTextTable(tableName) ? [{ table: tableName, id }] : [],
+  );
+  if (rows.length === 0) return;
+  await withoutUndo(db, (scopedDb) =>
+    asyncDispatch(scopedDb, alignTextDocs({ rows })),
+  );
+};
+
 /** Resolves with the replayed step, or undefined when nothing was replayed. */
 export const replayHistory = (db: SubscribableDB, direction: "undo" | "redo") =>
   enqueue(db, async (manager): Promise<UndoEvent | undefined> => {
@@ -61,7 +76,9 @@ export const replayHistory = (db: SubscribableDB, direction: "undo" | "redo") =>
     if (!(undoing ? manager.canUndo : manager.canRedo)) return undefined;
 
     try {
-      return await execAsync(undoing ? manager.undo() : manager.redo());
+      const event = await execAsync(undoing ? manager.undo() : manager.redo());
+      await alignReplayedTextDocs(db, event);
+      return event;
     } catch (error) {
       if (!(error instanceof UndoConflictError)) throw error;
 

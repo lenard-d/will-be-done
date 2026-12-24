@@ -17,7 +17,12 @@ import { dbIdTrait } from "../traits";
 import { registeredSpaceSyncableTables } from "./syncMap";
 import { tasksTable, taskType, type Task } from "./tables";
 import { updateTask } from "./tasks";
-import { richTextDocToMarkdown } from "../common/richText";
+import {
+  mergeRichTextDocs,
+  replaceRichTextDocMarkdown,
+  richTextDocToMarkdown,
+} from "../common/richText";
+import { alignTextDocs } from "./alignTextDocs";
 
 const action = createAction();
 const selector = createSelector();
@@ -82,20 +87,49 @@ describe("plain-text undo", () => {
     expect(read()?.title).toBe("New title");
   });
 
-  // Yjs docs only merge forward, so undo keeps the doc and the undone text
-  // syncs as a text-only edit. The next edit brings both in step again.
-  test("keeps the Yjs doc, and the next edit realigns it", () => {
+  // Yjs docs only merge forward, so undo keeps the doc. alignTextDocs then
+  // edits the doc forward to the restored text.
+  test("aligns the Yjs doc to the undone text", () => {
     const { db, history, read } = setup();
 
     syncDispatch(db, updateTask({ id: "t1", task: { title: "New title" } }));
-    const editedDoc = read()?.titleDoc;
-    expect(editedDoc).toBeDefined();
+    const editedDoc = read()!.titleDoc!;
 
     execSync(history.undo());
-    expect(read()?.title).toBe("Old title");
     expect(read()?.titleDoc).toBe(editedDoc);
+    syncDispatch(db, alignTextDocs({ rows: [{ table: "tasks", id: "t1" }] }));
 
-    syncDispatch(db, updateTask({ id: "t1", task: { title: "Third" } }));
-    expect(richTextDocToMarkdown(read()!.titleDoc!, "title")).toBe("Third");
+    expect(read()?.title).toBe("Old title");
+    expect(richTextDocToMarkdown(read()!.titleDoc!, "title")).toBe("Old title");
+    // Aligning is not a history step, so redo still works.
+    execSync(history.redo());
+    expect(read()?.title).toBe("New title");
+  });
+
+  test("keeps the undone text when another device edited the same doc", () => {
+    const { db, history, read } = setup();
+    syncDispatch(
+      db,
+      updateTask({ id: "t1", task: { content: "Shared notes" } }),
+    );
+    const sharedDoc = read()!.contentDoc!;
+    syncDispatch(
+      db,
+      updateTask({ id: "t1", task: { content: "Shared notes typo" } }),
+    );
+
+    execSync(history.undo());
+    syncDispatch(db, alignTextDocs({ rows: [{ table: "tasks", id: "t1" }] }));
+    // Another device appends a line to the doc it had before the typo.
+    const remoteDoc = replaceRichTextDocMarkdown(
+      sharedDoc,
+      "Shared notes\n\nRemote line",
+      "content",
+    );
+    const merged = mergeRichTextDocs(read()!.contentDoc!, remoteDoc);
+
+    expect(richTextDocToMarkdown(merged, "content")).toBe(
+      "Shared notes\n\nRemote line",
+    );
   });
 });

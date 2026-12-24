@@ -21,6 +21,17 @@ describe("plain description", () => {
     },
   );
 
+  it("drops extra escapes from older saves", () => {
+    expect(descriptionText("Use snake\\_case")).toBe("Use snake_case");
+  });
+
+  it("keeps escapes that protect literal text", () => {
+    expect(descriptionText(stored("\\*not bold\\*"))).toBe("\\*not bold*");
+    expect(descriptionText(stored("\\# not a heading"))).toBe(
+      "\\# not a heading",
+    );
+  });
+
   it("treats a typed text and its stored form as the same", () => {
     expect(sameDescription("snake_case note", stored("snake_case note"))).toBe(
       true,
