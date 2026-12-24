@@ -68,25 +68,8 @@ export const MobileTaskToolbar = () => {
         visible ? "translate-y-0" : "translate-y-full",
       )}
     >
-      {/* Hairline top border */}
-      <div
-        style={{
-          height: "1px",
-          background:
-            "linear-gradient(90deg, transparent 0%, oklch(100% 0 0 / 0.12) 20%, oklch(100% 0 0 / 0.12) 80%, transparent 100%)",
-        }}
-      />
-
-      {/* Toolbar body */}
-      <div
-        className="flex items-center"
-        style={{
-          background: "oklch(18% 0.03 260 / 0.96)",
-          backdropFilter: "blur(24px) saturate(1.4)",
-          WebkitBackdropFilter: "blur(24px) saturate(1.4)",
-          paddingBottom: "max(8px, env(safe-area-inset-bottom))",
-        }}
-      >
+      {/* The home indicator only needs the lower part of the safe area. */}
+      <div className="flex items-center border-t border-border bg-surface-raised pb-[max(0px,calc(env(safe-area-inset-bottom)-12px))]">
         <ToolbarButton
           icon={<Trash2 size={18} />}
           label="Delete"
@@ -104,16 +87,7 @@ export const MobileTaskToolbar = () => {
   );
 };
 
-const Divider = () => (
-  <div
-    style={{
-      width: "1px",
-      height: "24px",
-      background: "oklch(100% 0 0 / 0.08)",
-      flexShrink: 0,
-    }}
-  />
-);
+const Divider = () => <div className="h-5 w-px shrink-0 bg-border" />;
 
 const ToolbarButton = ({
   icon,
@@ -127,36 +101,17 @@ const ToolbarButton = ({
   destructive?: boolean;
 }) => (
   <button
+    type="button"
     onPointerDown={(e) => {
       e.preventDefault();
       onPress();
     }}
     className={cn(
-      "group flex flex-1 flex-col items-center justify-center gap-1 py-2 cursor-pointer",
-      "transition-colors duration-100 active:bg-white/5",
+      "flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 text-[14px] text-content transition-colors duration-100 active:bg-surface-elevated",
+      destructive ? "active:text-red-400" : "active:text-accent-text",
     )}
-    style={{ color: "oklch(92% 0.01 260)" }}
   >
-    <span
-      className={cn(
-        "transition-colors duration-100",
-        destructive
-          ? "group-active:text-red-400"
-          : "group-active:text-blue-400",
-      )}
-    >
-      {icon}
-    </span>
-    <span
-      className={cn(
-        "text-[11px] font-medium tracking-wide transition-colors duration-100",
-        destructive
-          ? "group-active:text-red-400"
-          : "group-active:text-blue-400",
-      )}
-      style={{ letterSpacing: "0.03em" }}
-    >
-      {label}
-    </span>
+    {icon}
+    {label}
   </button>
 );
