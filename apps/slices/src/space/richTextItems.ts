@@ -1,5 +1,6 @@
 import {
   mergeRichTextDocs,
+  normalizeRichTextMarkdown,
   replaceRichTextDocMarkdown,
   richTextDocToMarkdown,
   seedRichTextDoc,
@@ -99,3 +100,34 @@ export const syncCommentRichText = <
   current: T,
   next: T,
 ): T => syncContentRichText(current, next, "content");
+
+// Undo restores plain text but keeps the doc, because docs only merge forward.
+// This edits the doc forward to match the text, so a concurrent edit from
+// another device merges with the undone text instead of bringing back the old.
+const alignDoc = (
+  text: string | undefined,
+  doc: string | undefined,
+  kind: RichTextKind,
+): string | undefined =>
+  doc === undefined ||
+  richTextDocToMarkdown(doc, kind) ===
+    normalizeRichTextMarkdown(text ?? "", kind)
+    ? doc
+    : replaceRichTextDocMarkdown(doc, text ?? "", kind);
+
+export const alignItemRichText = <T extends RichTextItem>(row: T): T => {
+  const titleDoc = alignDoc(row.title, row.titleDoc, "title");
+  const contentDoc = alignDoc(row.content, row.contentDoc, "content");
+  return titleDoc === row.titleDoc && contentDoc === row.contentDoc
+    ? row
+    : { ...row, titleDoc, contentDoc };
+};
+
+export const alignChecklistItemRichText = <
+  T extends { content: string; contentDoc?: string },
+>(
+  row: T,
+): T => {
+  const contentDoc = alignDoc(row.content, row.contentDoc, "title");
+  return contentDoc === row.contentDoc ? row : { ...row, contentDoc };
+};
