@@ -65,11 +65,14 @@ export function useDescriptionEditing({
   isEditingDescription,
   setIsEditingDescription,
   onSave,
+  isEqual,
 }: {
   description: string;
   isEditingDescription: boolean;
   setIsEditingDescription: (v: boolean) => void;
   onSave: (nextDescription: string) => void;
+  /** Treats two texts as equal when the store would keep them the same. */
+  isEqual?: (left: string, right: string) => boolean;
 }) {
   const descriptionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -80,6 +83,7 @@ export function useDescriptionEditing({
   } = useDebouncedPersistedDraft({
     value: description,
     persist: onSave,
+    isEqual,
   });
 
   const saveDescription = useCallback(() => {

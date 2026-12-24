@@ -41,6 +41,7 @@ import {
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
+import { descriptionText, sameDescription } from "@/lib/plainDescription";
 
 export function TaskBody({
   task,
@@ -121,7 +122,8 @@ export function TaskBody({
     handleDescriptionKeyDown,
     textareaRef: descriptionTextareaRef,
   } = useDescriptionEditing({
-    description: task.content ?? "",
+    description: descriptionText(task.content ?? ""),
+    isEqual: sameDescription,
     isEditingDescription,
     setIsEditingDescription,
     onSave: useCallback(

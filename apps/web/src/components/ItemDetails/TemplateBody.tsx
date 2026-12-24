@@ -28,6 +28,7 @@ import { ChecklistItems } from "@/components/Checklist/Checklist";
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
+import { descriptionText, sameDescription } from "@/lib/plainDescription";
 
 export function TemplateBody({
   template,
@@ -99,7 +100,8 @@ export function TemplateBody({
     handleDescriptionKeyDown,
     textareaRef: descriptionTextareaRef,
   } = useDescriptionEditing({
-    description: template.content ?? "",
+    description: descriptionText(template.content ?? ""),
+    isEqual: sameDescription,
     isEditingDescription,
     setIsEditingDescription,
     onSave: useCallback(
