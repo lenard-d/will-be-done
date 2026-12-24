@@ -161,10 +161,8 @@ export const useFocusStore = create<FocusState & FocusActions>((set, get) => ({
         '[data-focusable-key="' + key + '"]',
       );
 
-      if (!elements.length) {
-        shouldNeverHappen("focusable element not found", { key });
-        return;
-      }
+      // The row can be gone by now, for example when redo follows undo at once.
+      if (!elements.length) return;
 
       if (elements.length > 1) {
         shouldNeverHappen("focusable element > 1", { key, elements });

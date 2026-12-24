@@ -75,20 +75,24 @@ export const replayHistory = (db: SubscribableDB, direction: "undo" | "redo") =>
     const undoing = direction === "undo";
     if (!(undoing ? manager.canUndo : manager.canRedo)) return undefined;
 
+    let event: UndoEvent;
     try {
-      const event = await execAsync(undoing ? manager.undo() : manager.redo());
-      await alignReplayedTextDocs(db, event);
-      return event;
+      event = await execAsync(undoing ? manager.undo() : manager.redo());
     } catch (error) {
-      if (!(error instanceof UndoConflictError)) throw error;
-
-      // Retrying would hit the same conflict, so skip the step instead of
-      // blocking every step behind it.
+      // Retrying would fail the same way, so skip the step instead of blocking
+      // every step behind it. Besides a conflict, the database can reject the
+      // step: a task has one daily entry, and another device may have added it.
       if (undoing) manager.dropUndo();
       else manager.dropRedo();
+      if (!(error instanceof UndoConflictError)) console.error(error);
       toast(`Couldn't ${direction}: it was changed on another device or tab`);
       return undefined;
     }
+
+    // The step is already replayed, so a failure here must not report it as
+    // failed.
+    await alignReplayedTextDocs(db, event).catch(console.error);
+    return event;
   });
 
 const isRendered = (key: FocusKey) =>

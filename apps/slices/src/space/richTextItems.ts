@@ -118,9 +118,13 @@ const alignDoc = (
 export const alignItemRichText = <T extends RichTextItem>(row: T): T => {
   const titleDoc = alignDoc(row.title, row.titleDoc, "title");
   const contentDoc = alignDoc(row.content, row.contentDoc, "content");
-  return titleDoc === row.titleDoc && contentDoc === row.contentDoc
-    ? row
-    : { ...row, titleDoc, contentDoc };
+  if (titleDoc === row.titleDoc && contentDoc === row.contentDoc) return row;
+  // A missing doc stays an omitted key: undefined is not a storable value.
+  return {
+    ...row,
+    ...(titleDoc === undefined ? {} : { titleDoc }),
+    ...(contentDoc === undefined ? {} : { contentDoc }),
+  };
 };
 
 export const alignChecklistItemRichText = <

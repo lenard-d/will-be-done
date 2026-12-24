@@ -19,6 +19,7 @@ import type { ClientCursor } from "./syncV4";
 import {
   loadRichTextDoc,
   mergeRichTextDocs,
+  normalizeRichTextMarkdown,
   replaceRichTextDocMarkdown,
   richTextDocToMarkdown,
   type RichTextKind,
@@ -64,6 +65,8 @@ const withoutDoc = (row: Row, docField: string): Row => {
   const { [docField]: _, ...rest } = row;
   return rest as Row;
 };
+
+const plainText = (value: unknown) => (typeof value === "string" ? value : "");
 
 const mergeRichTextFields = (
   tableName: string,
@@ -127,10 +130,16 @@ const mergeRichTextFields = (
         continue;
       }
       const doc = docs.reduce(mergeRichTextDocs);
+      const text = richTextDocToMarkdown(doc, kind);
       result = {
         ...result,
         [docField]: doc,
-        [textField]: richTextDocToMarkdown(doc, kind),
+        // A text that means the same as the doc stays as written. Rewriting it
+        // would make sync an edit that blocks the next undo step.
+        ...(normalizeRichTextMarkdown(plainText(mergedRow[textField]), kind) ===
+        text
+          ? {}
+          : { [textField]: text }),
       };
     } catch (error) {
       // A doc that decodes but fails to merge must not block the changeset.
