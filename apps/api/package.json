@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "client:generate": "orval --config ./orval.config.ts --clean --formatter prettier --fail-on-warnings",
+    "migrate": "bun src/migrate.ts",
     "openapi:check": "bun run src/generateOpenApi.ts --check",
     "openapi:generate": "bun run src/generateOpenApi.ts",
     "test": "WBD_DB_ENGINE=sqlite bun test --path-ignore-patterns 'src/e2e/**'",
