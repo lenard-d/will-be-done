@@ -1,13 +1,8 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { format, isSameDay } from "date-fns";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover.tsx";
-import { Calendar } from "@/components/ui/calendar.tsx";
+import { DatePickerPopover } from "./DatePickerPopover";
 import { cn } from "@/lib/utils";
 
 const stepClassName =
@@ -28,7 +23,6 @@ type DateStepperProps = {
 export function DateStepper(props: DateStepperProps) {
   const { spaceId, selectedDate, previousDate, nextDate, today } = props;
   const navigate = useNavigate();
-  const [calendarOpen, setCalendarOpen] = useState(false);
 
   const linkTo = (
     date: Date,
@@ -85,8 +79,11 @@ export function DateStepper(props: DateStepperProps) {
         <ChevronLeft className="size-4" />,
         "Previous day",
       )}
-      <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-        <PopoverTrigger asChild>
+      <DatePickerPopover
+        align="end"
+        selectedDate={selectedDate}
+        onSelect={goTo}
+        trigger={
           <button
             type="button"
             aria-label={`Choose date, ${format(selectedDate, "EEEE, MMMM d, yyyy")}`}
@@ -99,19 +96,8 @@ export function DateStepper(props: DateStepperProps) {
                 : "MMM d, yyyy",
             )}
           </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="end">
-          <Calendar
-            mode="single"
-            selected={selectedDate}
-            onSelect={(date) => {
-              if (!date) return;
-              goTo(date);
-              setCalendarOpen(false);
-            }}
-          />
-        </PopoverContent>
-      </Popover>
+        }
+      />
       {linkTo(
         nextDate,
         stepClassName,

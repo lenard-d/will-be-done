@@ -33,6 +33,8 @@ import { PreloadedTaskComp } from "@/components/Task/Task.tsx";
 import { useCurrentDate } from "@/components/DaysBoard/hooks.tsx";
 import { Route } from "@/routes/spaces.$spaceId.tsx";
 import { PageHeader } from "@/components/Layout/PageHeader";
+import { MobileDayHeader } from "./MobileDayHeader";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { DateStepper } from "@/components/Layout/DateStepper";
 import { DndModelData, isModelDNDData } from "@/lib/dnd/models";
 import invariant from "tiny-invariant";
@@ -249,6 +251,7 @@ const DayHeader = ({
 }) => {
   const spaceId = Route.useParams().spaceId;
   const today = useCurrentDate();
+  const isMobile = useIsMobile();
   const dayOffset = differenceInCalendarDays(selectedDate, today);
   const title =
     dayOffset === 0
@@ -258,6 +261,19 @@ const DayHeader = ({
         : dayOffset === -1
           ? "Yesterday"
           : format(selectedDate, "EEEE");
+
+  if (isMobile) {
+    return (
+      <MobileDayHeader
+        title={title}
+        spaceId={spaceId}
+        selectedDate={selectedDate}
+        previousDate={previousDate}
+        nextDate={nextDate}
+        today={today}
+      />
+    );
+  }
 
   return (
     <PageHeader
