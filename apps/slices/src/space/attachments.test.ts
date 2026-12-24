@@ -13,7 +13,7 @@ import {
   syncDispatch,
   v,
 } from "@will-be-done/hyperdb";
-import { undoMiddleware } from "@will-be-done/hyperdb/undo";
+import { undoMiddleware, withoutUndo } from "@will-be-done/hyperdb/undo";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import { dbIdTrait } from "../traits";
 import { registeredSpaceSyncableTables } from "./syncMap";
@@ -1532,9 +1532,12 @@ describe("attachments", () => {
         parentId: "t1",
       }),
     );
-    syncDispatch(
-      db,
-      updateTask({ id: "t2", task: { content: "![f1](wbd-attachment:f1)" } }),
+    // Content edits are undo steps of their own; only file rows matter here.
+    withoutUndo(db, (scoped) =>
+      syncDispatch(
+        scoped,
+        updateTask({ id: "t2", task: { content: "![f1](wbd-attachment:f1)" } }),
+      ),
     );
     const [first] = selectSync(db, {
       selector: itemAttachments,

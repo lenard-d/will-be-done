@@ -18,11 +18,13 @@ export const taskType = "task";
 export const tasksTable = defineTable("tasks", {
   type: v.literal(taskType),
   id: v.string(),
-  // The editor undoes rich text itself, and Yjs docs only merge forward, so
-  // app undo leaves these fields alone.
-  title: v.string().with(undoIgnore()),
-  content: v.optional(v.string()).with(undoIgnore()),
+  // The web app edits title and content as plain text, so app undo restores
+  // them. An undone text syncs like any text-only edit and is replayed onto
+  // the doc (see mergeRichTextFields).
+  title: v.string(),
+  content: v.optional(v.string()),
   // Base64 Yjs states; once present they own title/content (see richText.ts).
+  // Yjs docs only merge forward, so app undo leaves them alone.
   titleDoc: v.optional(v.string()).with(undoIgnore()),
   contentDoc: v.optional(v.string()).with(undoIgnore()),
   state: v.union(v.literal("todo"), v.literal("done")),
@@ -67,8 +69,9 @@ export const taskTemplateType = "template";
 export const taskTemplatesTable = defineTable("task_templates", {
   type: v.literal(taskTemplateType),
   id: v.string(),
-  title: v.string().with(undoIgnore()),
-  content: v.optional(v.string()).with(undoIgnore()),
+  // Plain-text fields are undoable; see tasksTable.
+  title: v.string(),
+  content: v.optional(v.string()),
   titleDoc: v.optional(v.string()).with(undoIgnore()),
   contentDoc: v.optional(v.string()).with(undoIgnore()),
   orderToken: v.string(),
@@ -319,7 +322,8 @@ export const checklistItemsTable = defineTable("checklist_items", {
   parentType: checklistParentType,
   orderToken: v.string(),
   state: v.union(v.literal("todo"), v.literal("done")),
-  content: v.string().with(undoIgnore()),
+  // Plain-text fields are undoable; see tasksTable.
+  content: v.string(),
   contentDoc: v.optional(v.string()).with(undoIgnore()),
   createdAt: v.number(),
   checkedAt: v.union(v.number(), v.null()),
