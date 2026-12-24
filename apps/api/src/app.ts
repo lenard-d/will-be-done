@@ -164,13 +164,27 @@ export class ApiServer extends Context.Service<
       );
       console.log("Starting server...");
       const url = yield* Effect.promise(() =>
-        server.listen({ port: env.PORT, host: "0.0.0.0" }),
+        server
+          .listen({ port: env.PORT, host: "0.0.0.0" })
+          .catch((error: unknown) => {
+            // Older Bun added this hint itself; newer Bun reports only
+            // EADDRINUSE, so say what to check.
+            if (isAddressInUse(error)) {
+              console.error(
+                `Failed to start server. Is port ${env.PORT} in use?`,
+              );
+            }
+            throw error;
+          }),
       );
       console.log("Server started");
       return { url };
     }),
   );
 }
+
+const isAddressInUse = (error: unknown) =>
+  error instanceof Error && "code" in error && error.code === "EADDRINUSE";
 
 // Sends queued account emails only while the server accepts requests.
 const EmailWorkerLive = Layer.effectDiscard(
