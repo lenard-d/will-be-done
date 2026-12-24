@@ -1307,6 +1307,8 @@ export const PreloadedTaskComp = ({
             useFocusStore.getState().editByKey(focusableItemKey);
             return;
           }
+          // The double-click also selected a word; that selection is noise.
+          window.getSelection()?.removeAllRanges();
           useItemDetailsOpen.getState().setOpen(true);
         }}
         ref={ref}

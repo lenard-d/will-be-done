@@ -138,9 +138,11 @@ test("scopes duplicate task focus, insertion, details and delete undo to the sel
   await page.keyboard.press("Enter");
   await expect(rows(first)).toContainText("Anchor renamed");
   await rows(selected).first().click();
+  await expect(rows(selected).first()).toBeFocused();
+  // Next to the card the details show its fields, not its title.
   await page.keyboard.press("KeyV");
   await expect(
-    openDetailsPanel(page).getByText("Anchor renamed", { exact: true }),
+    openDetailsPanel(page).getByLabel("Edit task description"),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await selected

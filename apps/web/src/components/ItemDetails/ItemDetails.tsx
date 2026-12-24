@@ -144,17 +144,40 @@ export function ItemDetails() {
       return null;
     }
 
+    // Next to the task its card already shows the title, so only the fields
+    // remain. The close button floats over the first row in both cases.
+    const showTitle = layout !== "anchored";
     const content = (
-      <>
-        <ItemDetailsHeader onClose={closeOverlay} />
+      <div
+        className={cn(
+          "relative",
+          showTitle
+            ? "[&_[data-details-title]]:pr-7"
+            : "[&_[data-detail-value]]:pr-7",
+        )}
+      >
+        <h2 className="sr-only">Details</h2>
+        <button
+          type="button"
+          onClick={closeOverlay}
+          aria-label="Close details"
+          title="Close details (Esc)"
+          className={cn(
+            "absolute right-2 z-10 flex size-6 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 transition-colors hover:bg-surface-raised hover:text-content",
+            showTitle ? "top-2.5" : "top-4",
+          )}
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
         <ItemDetailsBody
           itemId={itemId}
+          showTitle={showTitle}
           isEditingTitle={isEditingTitle}
           setIsEditingTitle={setIsEditingTitle}
           isEditingDescription={isEditingDescription}
           setIsEditingDescription={setIsEditingDescription}
         />
-      </>
+      </div>
     );
 
     return layout === "anchored" ? (
@@ -255,7 +278,7 @@ export function ItemDetails() {
           )}
           style={{ width: `${width}px` }}
         >
-          <ItemDetailsHeader />
+          <h2 className="sr-only">Details</h2>
 
           {hasItem && itemId ? (
             <ItemDetailsBody
@@ -270,28 +293,6 @@ export function ItemDetails() {
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-/** Details title and, for floating layouts, a close button. */
-function ItemDetailsHeader({ onClose }: { onClose?: () => void }) {
-  return (
-    <div className="sticky top-0 z-10 flex h-12 items-center gap-2 bg-surface-sidebar px-4">
-      <h2 className="flex-1 text-[13px] font-medium text-content-tinted">
-        Details
-      </h2>
-      {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close details"
-          title="Close details (Esc)"
-          className="-mr-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 transition-colors hover:bg-surface-raised hover:text-content"
-        >
-          <X className="size-3.5" aria-hidden />
-        </button>
-      )}
     </div>
   );
 }
@@ -428,8 +429,10 @@ function ItemDetailsBody({
   isEditingDescription,
   setIsEditingDescription,
   onItemIdChange,
+  showTitle,
 }: {
   itemId: string;
+  showTitle?: boolean;
   isEditingTitle: boolean;
   setIsEditingTitle: (v: boolean) => void;
   isEditingDescription: boolean;
@@ -451,6 +454,7 @@ function ItemDetailsBody({
         habit={habit}
         isEditingTitle={isEditingTitle}
         setIsEditingTitle={setIsEditingTitle}
+        showTitle={showTitle}
       />
     );
   }
@@ -464,6 +468,7 @@ function ItemDetailsBody({
         isEditingDescription={isEditingDescription}
         setIsEditingDescription={setIsEditingDescription}
         onItemIdChange={onItemIdChange}
+        showTitle={showTitle}
       />
     );
   }
@@ -477,6 +482,7 @@ function ItemDetailsBody({
         isEditingDescription={isEditingDescription}
         setIsEditingDescription={setIsEditingDescription}
         onItemIdChange={onItemIdChange}
+        showTitle={showTitle}
       />
     );
   }

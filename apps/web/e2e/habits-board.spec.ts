@@ -4,6 +4,7 @@ import {
   createSpace,
   openDetailsPanel,
   openSpace,
+  setDetailsLayout,
   signupUser,
   uniqueE2EName,
 } from "./helpers";
@@ -92,6 +93,8 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   );
 
   // V opens the shared Card Details panel; edits persist while the card moves.
+  // Next to the card the details hide the title, so use a layout that shows it.
+  await setDetailsLayout(page, "Center");
   const unassignedCard = habitCard(page, "Drink water");
   await unassignedCard.focus();
   await page.keyboard.press("KeyV");

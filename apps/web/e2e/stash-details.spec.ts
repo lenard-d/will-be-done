@@ -33,7 +33,8 @@ test("opens and edits the task behind a Stash entry", async ({ page }) => {
   const details = openDetailsPanel(page);
   await expect(details).toBeVisible();
   await expect(details.getByLabel("Edit task description")).toBeVisible();
-  await expect(details).toContainText(title);
+  // Next to the card the details show its fields, not its title.
+  await expect(details).toContainText("Inbox");
   await details.getByLabel("Edit task description").fill(description);
   await details.getByLabel("Edit task description").blur();
 

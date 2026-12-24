@@ -29,7 +29,7 @@ test("a double-click on the card opens details and on the title edits it", async
 
   await doubleClickCardBody(card);
   const panel = openDetailsPanel(page);
-  await expect(panel).toContainText("Double-click task");
+  await expect(panel.getByLabel("Edit task description")).toBeVisible();
   await expect(card.getByLabel("Edit task title")).toHaveCount(0);
 
   await card.locator("[data-task-title]").dblclick();
@@ -47,7 +47,9 @@ test("details open next to the task by default, and settings change the layout",
 
   await doubleClickCardBody(card);
   const floating = page.getByRole("dialog", { name: "Task details" });
-  await expect(floating).toContainText("Layout task");
+  await expect(floating.getByLabel("Edit task description")).toBeVisible();
+  // The card beside it already shows the title.
+  await expect(floating).not.toContainText("Layout task");
 
   // The details open beside, below or above the task, never over it.
   const cardBox = (await card.boundingBox())!;

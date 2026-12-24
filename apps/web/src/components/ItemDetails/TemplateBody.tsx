@@ -1,6 +1,5 @@
 import { useState, useCallback } from "react";
 import { CalendarDays, RefreshCw } from "lucide-react";
-import { format } from "date-fns";
 import { useAsyncDispatch } from "@will-be-done/hyperdb/react";
 import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import { buildFocusKey, useFocusStore } from "@/store/focusSlice.ts";
@@ -18,6 +17,7 @@ import { RepeatModal } from "@/components/RepeatModal/RepeatModal.tsx";
 import { useDescriptionEditing, useTitleEditing } from "./hooks.ts";
 import {
   EditableTitle,
+  DetailList,
   DetailRow,
   ProjectDetailRow,
   SectionDetailRow,
@@ -25,6 +25,7 @@ import {
 } from "./shared.tsx";
 import { SquareCheckboxIcon } from "@/components/ui/icons.tsx";
 import { ChecklistItems } from "@/components/Checklist/Checklist";
+import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
 
@@ -35,6 +36,7 @@ export function TemplateBody({
   isEditingDescription,
   setIsEditingDescription,
   onItemIdChange,
+  showTitle = true,
 }: {
   template: TaskTemplate;
   isEditingTitle: boolean;
@@ -42,6 +44,8 @@ export function TemplateBody({
   isEditingDescription: boolean;
   setIsEditingDescription: (v: boolean) => void;
   onItemIdChange?: (itemId: string) => void;
+  /** Off when the template card with its title sits right next to the details. */
+  showTitle?: boolean;
 }) {
   const dispatch = useAsyncDispatch();
   const templateId = template.id;
@@ -135,24 +139,26 @@ export function TemplateBody({
   if (!project) return null;
 
   return (
-    <div className="px-3 py-3 space-y-3">
-      <EditableTitle
-        icon={
-          <RefreshCw
-            className="h-4 w-4 text-content shrink-0 mt-0.5"
-            strokeWidth={2.5}
-          />
-        }
-        isEditing={isEditingTitle}
-        editingTitle={editingTitle}
-        setTitleDraft={setTitleDraft}
-        handleTitleKeyDown={handleTitleKeyDown}
-        textareaRef={textareaRef}
-        saveTitle={saveTitle}
-        setIsEditingTitle={setIsEditingTitle}
-      />
+    <div className="space-y-3 px-3 py-3">
+      {showTitle && (
+        <EditableTitle
+          icon={
+            <RefreshCw
+              className="h-4 w-4 text-content shrink-0 mt-0.5"
+              strokeWidth={2.5}
+            />
+          }
+          isEditing={isEditingTitle}
+          editingTitle={editingTitle}
+          setTitleDraft={setTitleDraft}
+          handleTitleKeyDown={handleTitleKeyDown}
+          textareaRef={textareaRef}
+          saveTitle={saveTitle}
+          setIsEditingTitle={setIsEditingTitle}
+        />
+      )}
 
-      <div className="space-y-2 text-xs">
+      <DetailList>
         <ProjectDetailRow
           project={project}
           onOpenClick={() => openProject(project.id)}
@@ -174,25 +180,23 @@ export function TemplateBody({
           }
         />
 
-        <DetailRow
-          icon={<RefreshCw className="h-3 w-3 shrink-0" />}
-          label="Repeat"
-        >
+        <DetailRow icon={<RefreshCw />} label="Repeat">
           <button
-            className="cursor-pointer rounded px-1 -mx-1 hover:bg-task-panel-hover transition-colors text-left italic"
+            className="-mr-1 cursor-pointer rounded px-1 text-right transition-colors hover:bg-task-panel-hover"
             onClick={() => setIsRepeatModalOpen(true)}
           >
             {ruleText || "custom"}
           </button>
         </DetailRow>
 
-        <DetailRow
-          icon={<CalendarDays className="h-3 w-3 shrink-0" />}
-          label="Created"
-        >
-          {format(new Date(template.createdAt), "MMM d, yyyy, h:mm a")}
+        <DetailRow icon={<CalendarDays />} label="Created">
+          <span className="text-content-tinted">
+            {formatDetailTime(template.createdAt)}
+          </span>
         </DetailRow>
+      </DetailList>
 
+      <div className="space-y-2 text-xs">
         <ChecklistItems
           hasChecklistItems={undefined}
           parentId={templateId}
@@ -202,16 +206,14 @@ export function TemplateBody({
           className="border-task-panel-divider"
         />
 
-        <div className="pt-1">
-          <EditableDescription
-            editingDescription={editingDescription}
-            setDescriptionDraft={setDescriptionDraft}
-            handleDescriptionKeyDown={handleDescriptionKeyDown}
-            textareaRef={descriptionTextareaRef}
-            saveDescription={saveDescription}
-            setIsEditingDescription={setIsEditingDescription}
-          />
-        </div>
+        <EditableDescription
+          editingDescription={editingDescription}
+          setDescriptionDraft={setDescriptionDraft}
+          handleDescriptionKeyDown={handleDescriptionKeyDown}
+          textareaRef={descriptionTextareaRef}
+          saveDescription={saveDescription}
+          setIsEditingDescription={setIsEditingDescription}
+        />
       </div>
 
       <button

@@ -40,9 +40,7 @@ test("converts a task into a recurring template and persists it", async ({
   await expect(projectTaskItem(page, taskTitle)).toBeVisible();
 
   const detailsPanel = await openTemplateDetails(page, taskTitle);
-  await expect(
-    detailsPanel.getByText("Repeat:", { exact: true }),
-  ).toBeVisible();
+  await expect(detailsPanel.getByText("Repeat", { exact: true })).toBeVisible();
   await expect(
     detailsPanel.getByRole("button", { name: "every day" }),
   ).toBeVisible();
