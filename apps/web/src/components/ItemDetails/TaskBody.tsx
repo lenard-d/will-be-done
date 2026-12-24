@@ -203,110 +203,113 @@ export function TaskBody({
         />
       )}
 
-      <DetailList>
-        <ProjectDetailRow
-          project={project}
-          onOpenClick={() => openProject(project.id)}
-          onEditClick={() => setIsMoveProjectModalOpen(true)}
-        />
+      <div>
+        <DetailList>
+          <ProjectDetailRow
+            project={project}
+            onOpenClick={() => openProject(project.id)}
+            onEditClick={() => setIsMoveProjectModalOpen(true)}
+          />
 
-        <SectionDetailRow
-          projectSectionId={task.projectSectionId}
-          projectSections={projectSections}
-          onChange={(projectSectionId) =>
-            void dispatch(
-              updateTask({
-                id: taskId,
-                task: {
-                  projectSectionId: projectSectionId,
-                },
-              }),
-            )
-          }
-        />
-
-        <DetailRow icon={<Calendar />} label="Scheduled">
-          <TaskDatePicker
-            taskId={taskId}
-            currentDate={scheduleDate}
-            trigger={
-              <button className="-mr-1 cursor-pointer rounded px-1 text-right transition-colors hover:bg-task-panel-hover">
-                {scheduleDate ? (
-                  format(scheduleDate, "MMM d, yyyy")
-                ) : (
-                  <span className="text-content-tinted">No date</span>
-                )}
-              </button>
+          <SectionDetailRow
+            projectSectionId={task.projectSectionId}
+            projectSections={projectSections}
+            onChange={(projectSectionId) =>
+              void dispatch(
+                updateTask({
+                  id: taskId,
+                  task: {
+                    projectSectionId: projectSectionId,
+                  },
+                }),
+              )
             }
           />
-        </DetailRow>
 
-        <DetailRow icon={<RefreshCw />} label="Repeat">
-          {taskTemplateId ? (
-            <>
-              <span>{ruleText || "custom"}</span>
+          <DetailRow icon={<Calendar />} label="Scheduled">
+            <TaskDatePicker
+              taskId={taskId}
+              currentDate={scheduleDate}
+              trigger={
+                <button className="-mr-1 cursor-pointer rounded px-1 text-right transition-colors hover:bg-task-panel-hover">
+                  {scheduleDate ? (
+                    format(scheduleDate, "MMM d, yyyy")
+                  ) : (
+                    <span className="text-content-tinted">No date</span>
+                  )}
+                </button>
+              }
+            />
+          </DetailRow>
+
+          <DetailRow icon={<RefreshCw />} label="Repeat">
+            {taskTemplateId ? (
+              <>
+                <span>{ruleText || "custom"}</span>
+                <button
+                  onClick={() => setIsRepeatModalOpen(true)}
+                  title="Edit repeat"
+                  aria-label="Edit repeat"
+                  className="cursor-pointer rounded p-0.5 text-content-tinted transition-colors hover:bg-task-panel-hover hover:text-content"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+                <button
+                  onClick={handleRemoveRepeat}
+                  title="Remove repeat"
+                  aria-label="Remove repeat"
+                  className="-mr-1 cursor-pointer rounded p-0.5 text-content-tinted transition-colors hover:bg-task-panel-hover hover:text-content"
+                >
+                  <XIcon className="h-3 w-3" />
+                </button>
+              </>
+            ) : (
               <button
                 onClick={() => setIsRepeatModalOpen(true)}
-                title="Edit repeat"
-                aria-label="Edit repeat"
-                className="cursor-pointer rounded p-0.5 text-content-tinted transition-colors hover:bg-task-panel-hover hover:text-content"
+                title="Make repeating"
+                aria-label="Make repeating"
+                className="-mr-1 cursor-pointer rounded px-1 text-content-tinted transition-colors hover:bg-task-panel-hover hover:text-content"
               >
-                <Pencil className="h-3 w-3" />
+                Never
               </button>
-              <button
-                onClick={handleRemoveRepeat}
-                title="Remove repeat"
-                aria-label="Remove repeat"
-                className="-mr-1 cursor-pointer rounded p-0.5 text-content-tinted transition-colors hover:bg-task-panel-hover hover:text-content"
-              >
-                <XIcon className="h-3 w-3" />
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={() => setIsRepeatModalOpen(true)}
-              title="Make repeating"
-              aria-label="Make repeating"
-              className="-mr-1 cursor-pointer rounded px-1 text-content-tinted transition-colors hover:bg-task-panel-hover hover:text-content"
-            >
-              Never
-            </button>
-          )}
-        </DetailRow>
+            )}
+          </DetailRow>
 
-        <DetailRow icon={<CalendarDays />} label="Created">
-          <span className="text-content-tinted">
-            {formatDetailTime(task.createdAt)}
-          </span>
-        </DetailRow>
-
-        {!!task.lastToggledAt && (
-          <DetailRow icon={<Clock />} label="Last toggled">
+          <DetailRow icon={<CalendarDays />} label="Created">
             <span className="text-content-tinted">
-              {formatDetailTime(task.lastToggledAt)}
+              {formatDetailTime(task.createdAt)}
             </span>
           </DetailRow>
-        )}
-      </DetailList>
 
-      <div className="space-y-2 text-xs">
-        <ChecklistItems
-          hasChecklistItems={undefined}
-          parentId={taskId}
-          parentType={task.type}
-          editTrigger="always"
-          showAddItem
-          className="border-task-panel-divider"
-        />
+          {!!task.lastToggledAt && (
+            <DetailRow icon={<Clock />} label="Last toggled">
+              <span className="text-content-tinted">
+                {formatDetailTime(task.lastToggledAt)}
+              </span>
+            </DetailRow>
+          )}
+        </DetailList>
 
-        <EditableDescription
-          editingDescription={editingDescription}
-          setDescriptionDraft={setDescriptionDraft}
-          handleDescriptionKeyDown={handleDescriptionKeyDown}
-          textareaRef={descriptionTextareaRef}
-          saveDescription={saveDescription}
-          setIsEditingDescription={setIsEditingDescription}
-        />
+        {/* The checklist border is the divider under the last row. */}
+        <div className="space-y-2 text-xs">
+          <ChecklistItems
+            hasChecklistItems={undefined}
+            parentId={taskId}
+            parentType={task.type}
+            editTrigger="always"
+            showAddItem
+            className="border-task-panel-divider/60"
+          />
+
+          <EditableDescription
+            editingDescription={editingDescription}
+            setDescriptionDraft={setDescriptionDraft}
+            handleDescriptionKeyDown={handleDescriptionKeyDown}
+            textareaRef={descriptionTextareaRef}
+            saveDescription={saveDescription}
+            setIsEditingDescription={setIsEditingDescription}
+          />
+        </div>
       </div>
 
       {isMoveProjectModalOpen && (

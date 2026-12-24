@@ -158,62 +158,65 @@ export function TemplateBody({
         />
       )}
 
-      <DetailList>
-        <ProjectDetailRow
-          project={project}
-          onOpenClick={() => openProject(project.id)}
-          onEditClick={() => setIsMoveProjectModalOpen(true)}
-        />
+      <div>
+        <DetailList>
+          <ProjectDetailRow
+            project={project}
+            onOpenClick={() => openProject(project.id)}
+            onEditClick={() => setIsMoveProjectModalOpen(true)}
+          />
 
-        <SectionDetailRow
-          projectSectionId={template.projectSectionId}
-          projectSections={projectSections}
-          onChange={(projectSectionId) =>
-            void dispatch(
-              updateTemplate({
-                id: templateId,
-                template: {
-                  projectSectionId: projectSectionId,
-                },
-              }),
-            )
-          }
-        />
+          <SectionDetailRow
+            projectSectionId={template.projectSectionId}
+            projectSections={projectSections}
+            onChange={(projectSectionId) =>
+              void dispatch(
+                updateTemplate({
+                  id: templateId,
+                  template: {
+                    projectSectionId: projectSectionId,
+                  },
+                }),
+              )
+            }
+          />
 
-        <DetailRow icon={<RefreshCw />} label="Repeat">
-          <button
-            className="-mr-1 cursor-pointer rounded px-1 text-right transition-colors hover:bg-task-panel-hover"
-            onClick={() => setIsRepeatModalOpen(true)}
-          >
-            {ruleText || "custom"}
-          </button>
-        </DetailRow>
+          <DetailRow icon={<RefreshCw />} label="Repeat">
+            <button
+              className="-mr-1 cursor-pointer rounded px-1 text-right transition-colors hover:bg-task-panel-hover"
+              onClick={() => setIsRepeatModalOpen(true)}
+            >
+              {ruleText || "custom"}
+            </button>
+          </DetailRow>
 
-        <DetailRow icon={<CalendarDays />} label="Created">
-          <span className="text-content-tinted">
-            {formatDetailTime(template.createdAt)}
-          </span>
-        </DetailRow>
-      </DetailList>
+          <DetailRow icon={<CalendarDays />} label="Created">
+            <span className="text-content-tinted">
+              {formatDetailTime(template.createdAt)}
+            </span>
+          </DetailRow>
+        </DetailList>
 
-      <div className="space-y-2 text-xs">
-        <ChecklistItems
-          hasChecklistItems={undefined}
-          parentId={templateId}
-          parentType={template.type}
-          editTrigger="always"
-          showAddItem
-          className="border-task-panel-divider"
-        />
+        {/* The checklist border is the divider under the last row. */}
+        <div className="space-y-2 text-xs">
+          <ChecklistItems
+            hasChecklistItems={undefined}
+            parentId={templateId}
+            parentType={template.type}
+            editTrigger="always"
+            showAddItem
+            className="border-task-panel-divider/60"
+          />
 
-        <EditableDescription
-          editingDescription={editingDescription}
-          setDescriptionDraft={setDescriptionDraft}
-          handleDescriptionKeyDown={handleDescriptionKeyDown}
-          textareaRef={descriptionTextareaRef}
-          saveDescription={saveDescription}
-          setIsEditingDescription={setIsEditingDescription}
-        />
+          <EditableDescription
+            editingDescription={editingDescription}
+            setDescriptionDraft={setDescriptionDraft}
+            handleDescriptionKeyDown={handleDescriptionKeyDown}
+            textareaRef={descriptionTextareaRef}
+            saveDescription={saveDescription}
+            setIsEditingDescription={setIsEditingDescription}
+          />
+        </div>
       </div>
 
       <button
