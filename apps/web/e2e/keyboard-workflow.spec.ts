@@ -52,6 +52,9 @@ test("supports a keyboard-only planning loop", async ({ page }) => {
   await expectFocused(projectTaskItem(page, firstTitle));
 
   await page.keyboard.press("Space");
+  // Done tasks hide behind "Show N done" in project columns.
+  await expect(projectTaskItem(page, firstTitle)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show 1 done" }).click();
   await expect(projectTaskItem(page, firstTitle)).toHaveAttribute(
     "data-ignore-drop",
     "true",

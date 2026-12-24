@@ -18,6 +18,7 @@ import {
   type Project,
   projectSectionsByProjectId,
   type ProjectSection,
+  projectSectionDoneTasksCount,
   projectSectionItemsForDisplayChildren,
   projectSectionSiblings,
   updateProjectSection,
@@ -65,22 +66,24 @@ const ProjectTasksColumn = ({
   const [isHiddenClicked, setIsHiddenClicked] = useState(false);
   const handleHideClick = () => setIsHiddenClicked((v) => !v);
 
-  const [isShowMore, setIsShowMore] = useState(false);
-  if (revealSectionId === section.id && (isHiddenClicked || !isShowMore)) {
+  // Done tasks stay hidden until asked for; a revealed section shows them.
+  const [isDoneShown, setIsDoneShown] = useState(false);
+  if (revealSectionId === section.id && (isHiddenClicked || !isDoneShown)) {
     setIsHiddenClicked(false);
-    setIsShowMore(true);
+    setIsDoneShown(true);
   }
+  const { data: doneCount = 0 } = useAsyncSelector({
+    selector: projectSectionDoneTasksCount,
+    args: { projectSectionId: section.id },
+  });
   const { data: doneItemsForDisplay = [] } = useAsyncSelector({
     selector: doneProjectSectionItemsForDisplay,
-    args: {
-      projectSectionId: section.id,
-      limited: !isShowMore && sortMode === "manual",
-    },
+    args: { projectSectionId: section.id, limited: false },
+    enabled: isDoneShown,
   });
 
   const isHidden =
-    isHiddenClicked ||
-    (doneItemsForDisplay.length == 0 && itemsForDisplay.length == 0);
+    isHiddenClicked || (doneCount === 0 && itemsForDisplay.length === 0);
   const handleAddClick = () => {
     if (isHidden) {
       setIsHiddenClicked(false);
@@ -98,16 +101,13 @@ const ProjectTasksColumn = ({
     })();
   };
 
-  const finalDoneIds = useMemo(() => {
-    const sortedDone = sortTaskItems({
-      items: doneItemsForDisplay,
-      mode: sortMode,
-    });
-    if (isShowMore) {
-      return sortedDone;
-    }
-    return sortedDone.slice(0, 5);
-  }, [doneItemsForDisplay, isShowMore, sortMode]);
+  const finalDoneIds = useMemo(
+    () =>
+      isDoneShown
+        ? sortTaskItems({ items: doneItemsForDisplay, mode: sortMode })
+        : [],
+    [doneItemsForDisplay, isDoneShown, sortMode],
+  );
 
   return (
     <TasksColumn
@@ -247,6 +247,16 @@ const ProjectTasksColumn = ({
             );
           }}
         </SortedTaskList>
+        {doneCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setIsDoneShown((shown) => !shown)}
+            aria-expanded={isDoneShown}
+            className="min-h-8 cursor-pointer self-start rounded-md px-3 text-left text-[13px] text-content-tinted-2 transition-colors hover:text-content"
+          >
+            {isDoneShown ? "Hide done" : `Show ${doneCount} done`}
+          </button>
+        )}
         <SortedTaskList items={finalDoneIds} mode={sortMode}>
           {(displayData) => {
             return (
@@ -265,15 +275,6 @@ const ProjectTasksColumn = ({
             );
           }}
         </SortedTaskList>
-
-        {!isShowMore && doneItemsForDisplay.length > 5 && (
-          <button
-            onClick={() => setIsShowMore(true)}
-            className="cursor-pointer text-subheader text-sm"
-          >
-            Show More
-          </button>
-        )}
       </div>
     </TasksColumn>
   );

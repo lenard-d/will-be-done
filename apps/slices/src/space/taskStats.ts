@@ -402,6 +402,18 @@ export const projectTasksCount = selector({
   },
 });
 
+// Read from the stats table, so a collapsed done list costs no task reads.
+export const projectSectionDoneTasksCount = selector({
+  name: "projectSectionDoneTasksCount",
+  args: { projectSectionId: v.string() },
+  handler: function* projectSectionDoneTasksCount({ projectSectionId }) {
+    const stats = yield* selectFrom(projectSectionTaskStatsTable, "byId")
+      .where((q) => q.eq("id", projectSectionId))
+      .first();
+    return stats?.done ?? 0;
+  },
+});
+
 export const allScheduledTodoTasks = selector({
   name: "allScheduledTodoTasks",
   args: {},

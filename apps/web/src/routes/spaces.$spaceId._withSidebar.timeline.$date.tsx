@@ -11,7 +11,7 @@ import {
   dailyListsByDates,
   dailyEntryChildrenForDisplay,
   doneDailyEntryChildrenForDisplay,
-  doneProjectSectionItemsForDisplay,
+  projectSectionDoneTasksCount,
   inboxProjectId as getInboxProjectId,
   projectSectionsByProjectId,
   projectSectionItemsForDisplayChildren,
@@ -80,8 +80,8 @@ export const Route = createFileRoute(
       );
       appendPromise(
         preloadSelectorAsync(db, {
-          selector: doneProjectSectionItemsForDisplay,
-          args: { projectSectionId: section.id, limited: true },
+          selector: projectSectionDoneTasksCount,
+          args: { projectSectionId: section.id },
         }),
       );
     }

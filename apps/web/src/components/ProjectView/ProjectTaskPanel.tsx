@@ -16,6 +16,7 @@ import {
   projectByIdOrDefault,
   projectSectionsByProjectId,
   projectSectionByIdOrDefault,
+  projectSectionDoneTasksCount,
   projectSectionItemsForDisplayChildren,
   updateProjectSection,
 } from "@will-be-done/slices/space";
@@ -94,14 +95,18 @@ const SectionSection = ({
     args: { projectSectionId: section?.id ?? projectSectionId },
   });
 
-  const [isShowMore, setIsShowMore] = useState(false);
-  if (revealSectionId === projectSectionId && !isShowMore) setIsShowMore(true);
+  // Done tasks stay hidden until asked for; a revealed section shows them.
+  const [isDoneShown, setIsDoneShown] = useState(false);
+  if (revealSectionId === projectSectionId && !isDoneShown)
+    setIsDoneShown(true);
+  const { data: doneCount = 0 } = useAsyncSelector({
+    selector: projectSectionDoneTasksCount,
+    args: { projectSectionId },
+  });
   const { data: doneItemsForDisplay = [] } = useAsyncSelector({
     selector: doneProjectSectionItemsForDisplay,
-    args: {
-      projectSectionId: projectSectionId,
-      limited: !isShowMore && sortMode === "manual",
-    },
+    args: { projectSectionId, limited: false },
+    enabled: isDoneShown,
   });
 
   useEffect(() => {
@@ -126,14 +131,13 @@ const SectionSection = ({
     });
   }, [section, projectSectionId]);
 
-  const visibleDoneIds = useMemo(() => {
-    const sortedDone = sortTaskItems({
-      items: doneItemsForDisplay,
-      mode: sortMode,
-    });
-    if (isShowMore) return sortedDone;
-    return sortedDone.slice(0, 3);
-  }, [doneItemsForDisplay, isShowMore, sortMode]);
+  const visibleDoneIds = useMemo(
+    () =>
+      isDoneShown
+        ? sortTaskItems({ items: doneItemsForDisplay, mode: sortMode })
+        : [],
+    [doneItemsForDisplay, isDoneShown, sortMode],
+  );
 
   const handleTitleClick = async () => {
     if (!section) return;
@@ -256,6 +260,16 @@ const SectionSection = ({
               />
             )}
           </SortedTaskList>
+          {doneCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsDoneShown((shown) => !shown)}
+              aria-expanded={isDoneShown}
+              className="min-h-8 cursor-pointer self-start rounded-md px-3 text-left text-[13px] text-content-tinted-2 transition-colors hover:text-content"
+            >
+              {isDoneShown ? "Hide done" : `Show ${doneCount} done`}
+            </button>
+          )}
           <SortedTaskList items={visibleDoneIds} mode={sortMode}>
             {(displayData) => (
               <PreloadedTaskComp
@@ -271,15 +285,6 @@ const SectionSection = ({
               />
             )}
           </SortedTaskList>
-          {!isShowMore && doneItemsForDisplay.length > 3 && (
-            <button
-              onClick={() => setIsShowMore(true)}
-              className="min-h-11 cursor-pointer px-3 text-left text-[13px] text-content-tinted-2 hover:text-content"
-              type="button"
-            >
-              Show more ({doneItemsForDisplay.length - 3})
-            </button>
-          )}
         </div>
         <div
           data-focus-placeholder
