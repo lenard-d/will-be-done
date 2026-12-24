@@ -18,29 +18,29 @@ export function MobileTaskHeader({
   return (
     <header
       data-command-palette-swipe-region
-      className="shrink-0 px-2 pt-1 pb-2 sm:hidden [app-region:no-drag]"
+      className="flex min-h-13 shrink-0 items-center px-2 py-1 sm:hidden [app-region:no-drag]"
     >
-      <div className="flex min-w-0 items-center gap-1">
-        <SidebarTrigger className="size-11 shrink-0 cursor-pointer text-content-tinted hover:text-content" />
-        <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold text-content">
+      <SidebarTrigger className="size-11 shrink-0 cursor-pointer text-content-tinted hover:text-content" />
+      <div className="min-w-0 flex-1 px-1">
+        <h1 className="truncate text-[17px] leading-[22px] font-semibold text-content">
           {title}
         </h1>
-        <button
-          type="button"
-          aria-label="Search tasks and commands"
-          onClick={openCommandPalette}
-          className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-content-tinted hover:bg-surface-elevated hover:text-content"
+        <p
+          role="status"
+          className="truncate text-[13px] leading-[18px] tabular-nums text-content-secondary"
         >
-          <Search className="size-[18px]" aria-hidden />
-        </button>
-        {menu}
+          {count}
+        </p>
       </div>
-      <p
-        role="status"
-        className="px-3 text-[13px] tabular-nums text-content-tinted-2"
+      <button
+        type="button"
+        aria-label="Search tasks and commands"
+        onClick={openCommandPalette}
+        className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-content-tinted hover:bg-surface-elevated hover:text-content"
       >
-        {count}
-      </p>
+        <Search className="size-[18px]" aria-hidden />
+      </button>
+      {menu}
     </header>
   );
 }

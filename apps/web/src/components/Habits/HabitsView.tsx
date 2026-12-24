@@ -1,14 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import {
-  Archive,
-  ArrowLeft,
-  ArrowRight,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Repeat2,
-  Trash2,
-} from "lucide-react";
+import { Archive, Plus, Repeat2 } from "lucide-react";
 import {
   activeHabits,
   activeRoutines,
@@ -35,14 +26,6 @@ import {
 } from "@/components/TasksGrid/TasksGrid";
 import { PageHeader } from "@/components/Layout/PageHeader";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   AddLeftIcon,
   AddRightIcon,
   MoveLeftIcon,
@@ -59,85 +42,6 @@ import { getRoutineMoveTarget } from "./habitInteractions";
 import { buildHabitStats } from "./habitStats";
 
 const canDropHabit = (data: DndModelData) => data.modelType === habitType;
-
-const RoutineActionsMenu = ({
-  column,
-  canMoveLeft,
-  canMoveRight,
-  onAddHabit,
-  onAddRoutine,
-  onMove,
-  onEdit,
-  onArchive,
-  onDelete,
-}: {
-  column: RoutineColumn;
-  canMoveLeft: boolean;
-  canMoveRight: boolean;
-  onAddHabit: () => void;
-  onAddRoutine: (edge: "top" | "bottom") => void;
-  onMove: (direction: "left" | "right") => void;
-  onEdit: () => void;
-  onArchive: () => void;
-  onDelete: () => void;
-}) => (
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <button
-        type="button"
-        className="flex size-11 sm:size-7 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 hover:bg-surface-elevated hover:text-content lg:hidden"
-        title={`${column.title} actions`}
-        aria-label={`${column.title} actions`}
-      >
-        <MoreHorizontal className="size-4" />
-      </button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" className="min-w-52">
-      <DropdownMenuItem onSelect={onAddHabit}>
-        <Plus /> Add habit
-      </DropdownMenuItem>
-      {column.routine && (
-        <>
-          <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => onAddRoutine("top")}>
-              <ArrowLeft /> Add routine left
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onAddRoutine("bottom")}>
-              <ArrowRight /> Add routine right
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!canMoveLeft}
-              onSelect={() => onMove("left")}
-            >
-              <ArrowLeft /> Move routine left
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!canMoveRight}
-              onSelect={() => onMove("right")}
-            >
-              <ArrowRight /> Move routine right
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onEdit}>
-              <Pencil /> Edit routine
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={onArchive}>
-            <Archive /> Archive routine
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-            <Trash2 /> Delete routine
-          </DropdownMenuItem>
-        </>
-      )}
-      {!column.routine && (
-        <DropdownMenuItem onSelect={() => onAddRoutine("top")}>
-          <Plus /> Add routine
-        </DropdownMenuItem>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
 
 const RoutineColumnView = ({
   column,
@@ -240,20 +144,6 @@ const RoutineColumnView = ({
     void dispatch(deleteRoutines({ ids: [column.routine.id] }));
   }, [column.routine, dispatch]);
 
-  const actionsMenu = (
-    <RoutineActionsMenu
-      column={column}
-      canMoveLeft={routineIndex > 0}
-      canMoveRight={routineIndex !== -1 && routineIndex < routineIds.length - 1}
-      onAddHabit={addHabit}
-      onAddRoutine={addRoutine}
-      onMove={move}
-      onEdit={edit}
-      onArchive={archive}
-      onDelete={remove}
-    />
-  );
-
   return (
     <TasksColumn
       isHidden={isHidden}
@@ -264,9 +154,9 @@ const RoutineColumnView = ({
       addButtonLabel={`Add habit to ${column.title}`}
       canDrop={canDropHabit}
       header={<ColumnTitle>{column.title}</ColumnTitle>}
+      actionsLabel={`${column.title} actions`}
       actions={
         <>
-          {actionsMenu}
           {column.routine && (
             <>
               <TasksColumnAction
