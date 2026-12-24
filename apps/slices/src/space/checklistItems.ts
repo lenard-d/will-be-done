@@ -5,12 +5,15 @@ import {
   selectFrom,
   upsert,
   v,
+  type SelectorGenerator,
 } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
+import { createdByField } from "../traits";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
 import { uuidv7 } from "uuidv7";
-import { appById } from "./app";
+import { appById, appCanDrop } from "./app";
 import { registerModelSlice } from "./maps";
+import { syncChecklistItemRichText } from "./richTextItems";
 import {
   ChecklistItem,
   checklistItemType,
@@ -109,10 +112,8 @@ export const checklistItemSiblings = selector({
   args: { itemId: v.string() },
   handler: function* checklistItemSiblings({
     itemId,
-  }): Generator<
-    unknown,
-    [ChecklistItem | undefined, ChecklistItem | undefined],
-    unknown
+  }): SelectorGenerator<
+    [ChecklistItem | undefined, ChecklistItem | undefined]
   > {
     const item = yield* checklistItemById({ id: itemId });
     if (!item) return [undefined, undefined];
@@ -138,17 +139,12 @@ export const checklistItemCanDrop = selector({
     dropModelType: possibleModelType,
   },
   handler: function* checklistItemCanDrop({ itemId, dropId, dropModelType }) {
-    if (dropModelType !== checklistItemType) return false;
-    if (itemId === dropId) return false;
-
-    const target = yield* checklistItemById({ id: itemId });
-    if (!target) return false;
-
-    const dropped = yield* appById({
-      id: dropId,
-      modelType: dropModelType,
+    return yield* appCanDrop({
+      id: itemId,
+      modelType: checklistItemType,
+      dropId,
+      dropModelType,
     });
-    return !!dropped && isChecklistItem(dropped);
   },
 });
 
@@ -183,6 +179,7 @@ export const createItem = action({
       content: "",
       createdAt: now,
       checkedAt: null,
+      ...(yield* createdByField()),
       ...item,
       parentId: item.parentId,
       parentType: item.parentType,
@@ -230,7 +227,9 @@ export const updateItem = action({
     const itemInState = yield* checklistItemById({ id });
     if (!itemInState) throw new Error("Checklist item not found");
 
-    yield* upsert(checklistItemsTable, [{ ...itemInState, ...item }]);
+    yield* upsert(checklistItemsTable, [
+      syncChecklistItemRichText(itemInState, { ...itemInState, ...item }),
+    ]);
   },
 });
 
@@ -238,13 +237,14 @@ export const updateChecklistItemContent = action({
   name: "updateChecklistItemContent",
   args: {
     id: v.string(),
-    content: v.string(),
+    contentDoc: v.string(),
   },
-  handler: function* updateChecklistItemContent({ id, content }) {
-    yield* updateItem({
-      id,
-      item: { content },
-    });
+  handler: function* updateChecklistItemContent({ id, contentDoc }) {
+    const item = yield* checklistItemById({ id });
+    if (!item) return;
+    yield* upsert(checklistItemsTable, [
+      syncChecklistItemRichText(item, { ...item, contentDoc }),
+    ]);
   },
 });
 

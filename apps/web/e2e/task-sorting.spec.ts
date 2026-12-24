@@ -19,7 +19,7 @@ test("keeps a reordered day across sorting, project views, and reloads", async (
   await page.goto(page.url().replace(/\/dates\/[^/]+$/, "/dates/2026-10-12"));
   await createTodayTask(page, "Bravo task");
   await createTodayTask(page, "Alpha task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
 
   const allTasks = page.locator(
     '[data-task-sort-view="all-tasks"] [data-focusable-key^="task^^"]',
@@ -54,7 +54,7 @@ test("keeps a reordered day across sorting, project views, and reloads", async (
     /Bravo task/,
     /Alpha task/,
   ]);
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await page.reload();
   await expect(allTasks).toHaveText([/Bravo task/, /Alpha task/]);
   expect(
@@ -87,7 +87,7 @@ test("shows completed scheduled tasks once and deletes the task from All tasks",
   const task = await createTodayTask(page, title);
   await task.click();
   await page.keyboard.press("Space");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
 
   const listedTask = page
     .locator('[data-task-sort-view="all-tasks"] [data-focusable-key^="task^^"]')
@@ -134,7 +134,7 @@ test("moves a checklist item between tasks while All tasks uses date sorting", a
   await openSpace(page, spaceName);
   await createTodayTask(page, "Checklist source");
   await createTodayTask(page, "Checklist target");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
 
   const allTasks = page.locator('[data-task-sort-view="all-tasks"]');
   const source = allTasks
@@ -204,7 +204,7 @@ test("uses the general sort default until a view saves its own choice", async ({
     .getByRole("combobox", { name: "Default task sort" })
     .selectOption("alphabetical");
   await page.getByRole("button", { name: "Close settings" }).click();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
 
   await page
     .getByRole("button", { name: "Filters and sorting", exact: true })
@@ -249,7 +249,7 @@ test("cycles All tasks sorting while its options menu is closed", async ({
   await openSpace(page, space);
   await createTodayTask(page, "Zulu closed menu");
   await createTodayTask(page, "Alpha closed menu");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   const options = page.getByRole("button", {
     name: "Filters and sorting",
     exact: true,

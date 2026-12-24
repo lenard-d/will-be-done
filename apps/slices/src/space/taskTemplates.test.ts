@@ -8,14 +8,19 @@ import {
   insert,
   createAction,
   selectFrom,
+  type SelectorGenerator,
 } from "@will-be-done/hyperdb";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import {
   taskTemplateNewTasksInRange,
   newTasksToGenForTaskTemplate,
   createTaskTemplateFromTask,
+  generateTasksFromTemplates,
+  generateTasksForTemplate,
+  taskTemplateById,
 } from "./taskTemplates";
-import { dbIdTrait } from "@/traits";
+import { createTaskFromTemplate } from "./tasks";
+import { currentUserTrait, dbIdTrait } from "@/traits";
 import {
   checklistItemsTable,
   DailyList,
@@ -26,6 +31,12 @@ import {
   tasksTable,
   TaskTemplate,
   taskTemplatesTable,
+  stashEntriesTable,
+  mindmapNodesTable,
+  notesTable,
+  attachmentsTable,
+  itemAttachmentsTable,
+  commentsTable,
 } from "./tables";
 
 const action = createAction();
@@ -33,7 +44,7 @@ const selector = createSelector();
 
 function runSelector<T>(
   db: DB,
-  handler: () => Generator<unknown, T, unknown>,
+  handler: () => SelectorGenerator<T>,
   _deps: unknown[],
 ): T {
   const testSelector = selector({
@@ -60,6 +71,12 @@ function createDB(timezoneOffsetMinutes: number) {
       dailyEntriesTable,
       tasksTable,
       taskTemplatesTable,
+      notesTable,
+      stashEntriesTable,
+      mindmapNodesTable,
+      attachmentsTable,
+      itemAttachmentsTable,
+      commentsTable,
     ]),
   );
   return db;
@@ -108,6 +125,40 @@ describe("taskTemplates timezone consistency", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("generates one task when the spring clock change maps two occurrences to one instant", () => {
+    const db = createDB(300);
+    const transition = Date.parse("2026-03-08T07:00:00Z");
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockImplementation(function (
+      this: Date,
+    ) {
+      return this.getTime() < transition ? 300 : 240;
+    });
+
+    const createdAt = Date.parse("2026-03-08T08:30:00Z");
+    const toDate = Date.parse("2026-03-08T12:00:00Z");
+    insertTemplate(db, {
+      type: "template",
+      id: "spring-hourly",
+      title: "Hourly template",
+      orderToken: "a0",
+      repeatRule: "FREQ=HOURLY",
+      repeatRuleDtStart: createdAt,
+      createdAt,
+      lastGeneratedAt: createdAt,
+      projectSectionId: "section-1",
+    });
+
+    expect(
+      getNewTasksInRange(db, new Date(createdAt), new Date(toDate)),
+    ).toHaveLength(2);
+    expect(
+      syncDispatch(
+        db,
+        generateTasksForTemplate({ templateId: "spring-hourly", toDate }),
+      ),
+    ).toBe(2);
   });
 
   it("generates tasks with the SAME IDs regardless of timezone", () => {
@@ -464,6 +515,53 @@ describe("taskTemplates timezone consistency", () => {
     expect(idsTZ3).toEqual(idsTZM5);
   });
 
+  it("rejects reusing the source ID when converting between a task and a template", () => {
+    const db = createDB(0);
+    const now = new Date("2026-03-04T17:05:00Z").getTime();
+    const task: Task = {
+      type: "task",
+      id: "task-same-id",
+      title: "Converted task",
+      content: "",
+      state: "todo",
+      projectSectionId: "section-1",
+      orderToken: "a0",
+      lastToggledAt: now,
+      nature: "unknown",
+      createdAt: now,
+      templateId: null,
+      templateDate: null,
+    };
+    syncDispatch(
+      db,
+      action({
+        name: "insertTask",
+        args: {},
+        handler: function* insertTask() {
+          yield* insert(tasksTable, [task]);
+        },
+      })({}),
+    );
+
+    expect(() =>
+      syncDispatch(
+        db,
+        createTaskTemplateFromTask({ task, data: {}, now, id: task.id }),
+      ),
+    ).toThrow("Conversion needs a new ID");
+    const template = syncDispatch(
+      db,
+      createTaskTemplateFromTask({ task, data: { id: task.id }, now }),
+    );
+    expect(template.id).not.toBe(task.id);
+    expect(() =>
+      syncDispatch(
+        db,
+        createTaskFromTemplate({ taskTemplate: template, id: template.id }),
+      ),
+    ).toThrow("Conversion needs a new ID");
+  });
+
   it("immediately generates today's task when converting a task to a template", () => {
     const db = createDB(0);
     const now = new Date("2026-03-04T17:05:00Z").getTime();
@@ -480,10 +578,12 @@ describe("taskTemplates timezone consistency", () => {
       createdAt: now,
       templateId: null,
       templateDate: null,
+      createdBy: "creator",
     };
 
+    // Another member converts it; the creator stays the task's.
     const template = syncDispatch(
-      db,
+      db.withTraits(currentUserTrait("converter")),
       action({
         name: "anonymousAction",
         args: {},
@@ -517,7 +617,9 @@ describe("taskTemplates timezone consistency", () => {
     );
 
     expect(template.title).toBe(task.title);
+    expect(template.createdBy).toBe("creator");
     expect(tasks).toHaveLength(1);
+    expect(tasks[0].createdBy).toBe("creator");
     expect(tasks[0].id).not.toBe(task.id);
     expect(tasks[0].templateId).toBe(template.id);
     expect(tasks[0].title).toBe(task.title);
@@ -526,8 +628,114 @@ describe("taskTemplates timezone consistency", () => {
       new Date("2026-03-04T00:00:00Z").getTime(),
     );
     expect(entries).toHaveLength(1);
-    expect(entries[0].id).toBe(tasks[0].id);
+    expect(entries[0].taskId).toBe(tasks[0].id);
     expect(dailyLists).toHaveLength(1);
     expect(dailyLists[0].date).toBe("2026-03-04");
+  });
+
+  it("keeps the checkpoint while nothing is due", () => {
+    const db = createDB(0);
+    const createdAt = new Date("2026-01-01T00:00:00Z").getTime();
+    const checkpoint = new Date("2026-01-02T00:00:00Z").getTime();
+    insertTemplate(db, {
+      type: "template",
+      id: "template-idle",
+      title: "Yearly template",
+      orderToken: "a",
+      repeatRule: "FREQ=YEARLY;INTERVAL=1",
+      repeatRuleDtStart: createdAt,
+      createdAt,
+      lastGeneratedAt: checkpoint,
+      projectSectionId: "section-1",
+    });
+
+    const generated = syncDispatch(
+      db,
+      generateTasksFromTemplates({
+        toDate: checkpoint + 7 * 24 * 60 * 60 * 1000,
+      }),
+    );
+
+    // lastGeneratedAt syncs to every device; moving it with nothing generated
+    // makes every open client upload every template.
+    expect(generated).toBe(0);
+    expect(
+      selectSync(db, {
+        selector: taskTemplateById,
+        args: { id: "template-idle" },
+      })?.lastGeneratedAt,
+    ).toBe(checkpoint);
+    vi.restoreAllMocks();
+  });
+
+  it("advances the checkpoint whenever it generates a task", () => {
+    const db = createDB(0);
+    const createdAt = new Date("2026-01-01T00:00:00Z").getTime();
+    const checkpoint = new Date("2026-01-02T23:50:00Z").getTime();
+    const toDate = checkpoint + 20 * 60 * 1000;
+    insertTemplate(db, {
+      type: "template",
+      id: "template-generated",
+      title: "Daily template",
+      orderToken: "a0",
+      repeatRule: "FREQ=DAILY;INTERVAL=1",
+      repeatRuleDtStart: createdAt,
+      createdAt,
+      lastGeneratedAt: checkpoint,
+      projectSectionId: "section-1",
+    });
+
+    const generated = syncDispatch(
+      db,
+      generateTasksForTemplate({ templateId: "template-generated", toDate }),
+    );
+
+    expect(generated).toBeGreaterThan(0);
+    expect(
+      selectSync(db, {
+        selector: taskTemplateById,
+        args: { id: "template-generated" },
+      })?.lastGeneratedAt,
+    ).toBe(toDate);
+    vi.restoreAllMocks();
+  });
+
+  it("generates only the requested template", () => {
+    const db = createDB(0);
+    const createdAt = new Date("2026-01-01T00:00:00Z").getTime();
+    const checkpoint = new Date("2026-01-02T23:50:00Z").getTime();
+    const toDate = checkpoint + 20 * 60 * 1000;
+    const template = (id: string, orderToken: string): TaskTemplate => ({
+      type: "template",
+      id,
+      title: id,
+      orderToken,
+      repeatRule: "FREQ=DAILY;INTERVAL=1",
+      repeatRuleDtStart: createdAt,
+      createdAt,
+      lastGeneratedAt: checkpoint,
+      projectSectionId: "section-1",
+    });
+    insertTemplate(db, template("template-target", "a0"));
+    insertTemplate(db, template("template-untouched", "a1"));
+
+    syncDispatch(
+      db,
+      generateTasksForTemplate({ templateId: "template-target", toDate }),
+    );
+
+    expect(
+      selectSync(db, {
+        selector: taskTemplateById,
+        args: { id: "template-target" },
+      })?.lastGeneratedAt,
+    ).toBe(toDate);
+    expect(
+      selectSync(db, {
+        selector: taskTemplateById,
+        args: { id: "template-untouched" },
+      })?.lastGeneratedAt,
+    ).toBe(checkpoint);
+    vi.restoreAllMocks();
   });
 });

@@ -28,67 +28,61 @@ export const taskFloatingControlButtonClassName = ({
     taskFloatingControlVisible,
   );
 
+/**
+ * One task row: a single surface with a hairline edge. The keyboard cursor is
+ * a strong accent ring (never a faint grey). Items placed on the timeline's
+ * project panel keep a dashed outline so they read as "already scheduled".
+ * The task nature shows as a thin bar on the leading edge.
+ */
 export const taskCardClassName = ({
   isFocused,
   isDone,
   isOnTimeline = false,
+  nature,
 }: {
   isFocused: boolean;
   isDone: boolean;
   isOnTimeline?: boolean;
+  nature?: "red" | "green" | "unknown";
 }) =>
   cn(
-    "group/task relative rounded-lg whitespace-break-spaces [overflow-wrap:anywhere] text-sm ring-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-    "[&[data-suppress-focus-visible=true]]:focus-visible:outline-none",
+    "group/task relative rounded-lg whitespace-break-spaces [overflow-wrap:anywhere] text-sm ring-1 outline-none transition-[background-color] duration-75",
+    "focus-visible:ring-2 focus-visible:ring-accent",
+    "[&[data-suppress-focus-visible=true]]:focus-visible:ring-1 [&[data-suppress-focus-visible=true]]:focus-visible:ring-ring",
+    isDone ? "bg-done-panel text-done-content" : "bg-panel text-content",
+    !isFocused && !isDone && "hover:bg-panel-hover",
     isFocused
-      ? isDone
-        ? isOnTimeline
-          ? "ring-ring outline-2 outline-dashed outline-done-panel-selected focus-visible:outline-dashed text-done-content"
-          : "ring-2 ring-done-panel-selected text-done-content"
-        : isOnTimeline
-          ? "ring-ring outline-2 outline-dashed outline-accent focus-visible:outline-dashed text-content"
-          : "ring-2 ring-accent text-content"
+      ? isOnTimeline
+        ? "ring-ring outline-2 outline-dashed outline-accent"
+        : "ring-2 ring-accent bg-panel-hover"
       : isDone
         ? isOnTimeline
-          ? "ring-done-ring outline-2 outline-dashed outline-done-panel-selected text-done-content hover:ring-ring-hover"
-          : "ring-done-ring text-done-content hover:ring-ring-hover"
+          ? "ring-done-ring outline-1 outline-dashed outline-done-panel-selected"
+          : "ring-done-ring"
         : isOnTimeline
-          ? "ring-ring outline-2 outline-dashed outline-content-tinted-2 text-content hover:ring-ring-hover"
-          : "ring-ring text-content hover:ring-ring-hover",
+          ? "ring-ring outline-1 outline-dashed outline-content-tinted-2"
+          : "ring-ring hover:ring-ring-hover",
+    !isDone &&
+      (nature === "red" || nature === "green") &&
+      "before:absolute before:left-0 before:top-2.5 before:bottom-2.5 before:w-[3px] before:rounded-r-full",
+    !isDone && nature === "red" && "before:bg-nature-red",
+    !isDone && nature === "green" && "before:bg-nature-green",
   );
 
-export const taskCardBodyClassName = ({
-  isFocused,
-  isDone,
-}: {
+export const taskCardBodyClassName = (_props: {
   isFocused: boolean;
   isDone: boolean;
-}) =>
-  cn(
-    "pb-2 rounded-t-lg",
-    isDone
-      ? "bg-done-panel"
-      : isFocused
-        ? "bg-panel-hover"
-        : "bg-panel hover:bg-panel-hover",
-  );
+}) => "rounded-t-lg pb-1";
 
 export const taskCardFooterClassName = ({
   isDone,
-  nature,
 }: {
   isDone: boolean;
   nature?: "red" | "green" | "unknown";
 }) =>
   cn(
-    "text-sm px-2 py-1.5 text-xs rounded-b-lg",
-    isDone
-      ? "bg-done-panel-tinted text-done-content"
-      : nature === "red"
-        ? "bg-nature-red text-nature-red-content"
-        : nature === "green"
-          ? "bg-nature-green text-nature-green-content"
-          : "bg-panel-tinted text-content-tinted",
+    "flex min-h-6 items-center gap-2 rounded-b-lg px-3 pb-2 text-[12px]",
+    isDone ? "text-done-content" : "text-content-tinted-2",
   );
 
 export const taskFloatingIconGroupClassName = ({

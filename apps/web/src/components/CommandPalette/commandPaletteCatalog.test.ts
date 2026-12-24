@@ -19,13 +19,13 @@ const keyboardEvent = (
 });
 
 describe("command palette", () => {
-  it("offers the required navigation categories", () => {
+  it("lists places first, so the palette opens on navigation", () => {
     expect(COMMAND_PALETTE_GROUPS.map((group) => group.id)).toEqual([
+      "navigation",
       "actions",
-      "tabs",
-      "settings",
       "projects",
       "views",
+      "settings",
     ]);
   });
 

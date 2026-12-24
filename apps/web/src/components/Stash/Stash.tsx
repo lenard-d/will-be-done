@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
-import { useAsyncDispatch } from "@will-be-done/hyperdb/react";
+import { useAsyncDispatch, useSelectAsync } from "@will-be-done/hyperdb/react";
 import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import {
   ItemForDisplay,
@@ -10,6 +10,7 @@ import {
   inboxProjectId,
   STASH_ID,
   stashEntryChildrenForDisplay,
+  stashEntryByTaskId,
   stashEntryType,
   stashType,
 } from "@will-be-done/slices/space";
@@ -53,7 +54,7 @@ const StashColumnView = ({
       columnModelType={stashType}
       panelWidth={200}
     >
-      <div className={cn("flex flex-col gap-4 w-full py-4 min-h-full")}>
+      <div className={cn("flex flex-col gap-2 w-full py-3 min-h-full")}>
         <button
           type="button"
           onClick={onTaskAdd}
@@ -110,6 +111,7 @@ export const Stash = () => {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dispatch = useAsyncDispatch();
+  const select = useSelectAsync();
   const { data: inboxId = "" } = useAsyncSelector({
     selector: inboxProjectId,
     args: {},
@@ -185,7 +187,13 @@ export const Stash = () => {
         }),
       );
 
-      const focusKey = buildFocusKey(task.id, stashEntryType);
+      const entry = await select({
+        selector: stashEntryByTaskId,
+        args: { taskId: task.id },
+      });
+      if (!entry) return;
+
+      const focusKey = buildFocusKey(entry.id, stashEntryType);
       useFocusStore.getState().editByKey(focusKey);
 
       if (focusTaskTitleTextareaByKey(focusKey)) return;
@@ -194,7 +202,7 @@ export const Stash = () => {
         focusTaskTitleTextareaByKey(focusKey);
       });
     })();
-  }, [dispatch, inboxId]);
+  }, [dispatch, inboxId, select]);
 
   const handleResize = useCallback(
     (clientX: number) => {
@@ -215,14 +223,15 @@ export const Stash = () => {
       ref={buttonRef}
       type="button"
       aria-expanded={isOpen}
-      aria-label="Toggle stash"
+      aria-label={isOpen ? "Hide stash" : "Show stash"}
+      title={isOpen ? "Hide stash (\\)" : "Show stash (\\)"}
       data-testid="stash-toggle"
       onClick={toggle}
       className={cn(
         "relative flex w-full flex-col items-center justify-center px-0 py-3",
-        "cursor-pointer rounded-r-md border-r border-ring/30",
-        "bg-panel-tinted/80 backdrop-blur-sm transition-colors safari:bg-panel-tinted-opaque safari:backdrop-blur-none",
-        "hover:bg-panel-tinted focus:outline-none",
+        "cursor-pointer rounded-r-md ring-1 ring-ring",
+        "bg-surface-sidebar text-content-tinted-2 transition-colors duration-75",
+        "hover:bg-surface-raised hover:text-content",
         isTaskOverButton &&
           !isOpen &&
           "bg-accent/10 ring-2 ring-accent ring-inset",
@@ -231,20 +240,20 @@ export const Stash = () => {
       {stashTaskCount > 0 && (
         <span
           data-testid="stash-count"
-          className="mb-2.5 flex min-w-5 items-center justify-center rounded-full bg-content-tinted/10 px-1 text-[11px] font-semibold leading-none tabular-nums text-content-tinted/60 select-none h-5"
+          className="mb-2 flex h-5 min-w-5 items-center justify-center px-1 text-[12px] leading-none tabular-nums text-content-tinted select-none"
         >
           {stashTaskCount}
         </span>
       )}
       <span
-        className="text-xs font-bold uppercase tracking-widest text-content-tinted select-none"
+        className="text-[12px] font-medium select-none"
         style={{
           writingMode: "vertical-rl",
           textOrientation: "mixed",
           transform: "rotate(180deg)",
         }}
       >
-        stash
+        Stash
       </span>
     </button>
   );
@@ -262,13 +271,14 @@ export const Stash = () => {
       <div
         className={cn(
           widthTransitionClass,
-          "h-full bg-surface/95 backdrop-blur-sm safari:bg-surface safari:backdrop-blur-none",
+          "h-full bg-surface",
           "overflow-hidden",
         )}
         style={{ width: `${panelWidth}px` }}
       >
         <div
           aria-hidden={!isOpen}
+          inert={!isOpen}
           data-testid="stash-panel"
           className={cn(
             "h-full overflow-y-auto transition-transform duration-300 ease-out",
@@ -296,9 +306,7 @@ export const Stash = () => {
       <div
         className={cn(
           "flex flex-shrink-0 items-center justify-center",
-          isOpen
-            ? "absolute top-1/2 z-30 -translate-y-1/2"
-            : "relative -ml-px h-full border-l border-ring/30",
+          isOpen ? "absolute top-1/2 z-30 -translate-y-1/2" : "relative h-full",
         )}
         style={{
           width: `${STASH_BUTTON_WIDTH}px`,

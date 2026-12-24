@@ -1,17 +1,19 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { authenticateBearerToken } from "../../services/authentication";
+import { authenticateRequest } from "../../services/authentication";
 import {
   createUserSpace,
   deleteUserSpace,
+  getUserSpace,
   listUserSpaces,
   updateUserSpace,
 } from "../../services/spaces";
-import { unauthorized } from "../errors";
+import { sendError, unauthorized } from "../errors";
 import {
   CreateSpaceBodySchema,
   CreateSpaceResponseSchema,
   DeleteSpaceParamsSchema,
+  DeleteSpaceQuerySchema,
   ErrorResponseSchema,
   ListSpacesResponseSchema,
   SpaceParamsSchema,
@@ -37,7 +39,7 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
 
       if (!user) {
         return reply.code(401).send({
@@ -47,7 +49,7 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
       }
 
       try {
-        const spaces = listUserSpaces({ userId: user.id });
+        const spaces = await listUserSpaces({ userId: user.id });
         return reply.code(200).send({ spaces });
       } catch (error) {
         request.log.error(error, "Failed to list spaces");
@@ -77,7 +79,7 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
 
       if (!user) {
         return reply.code(401).send({
@@ -87,7 +89,7 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
       }
 
       try {
-        const space = createUserSpace({
+        const space = await createUserSpace({
           userId: user.id,
           name: request.body.name,
         });
@@ -102,26 +104,70 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
     },
   );
 
-  server.delete(
+  server.get(
     "/spaces/:spaceId",
     {
       schema: {
-        operationId: "deleteSpace",
-        summary: "Delete a space",
+        operationId: "getSpace",
+        summary: "Get a space",
         tags: ["Spaces"],
         security: [{ bearerAuth: [] }],
-        params: DeleteSpaceParamsSchema,
+        params: SpaceParamsSchema,
         response: {
-          204: z.null(),
+          200: SpaceResponseSchema,
           400: ErrorResponseSchema,
           401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
           404: ErrorResponseSchema,
           500: ErrorResponseSchema,
         },
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
+      if (!user) return unauthorized(reply);
+
+      try {
+        const space = await getUserSpace({
+          userId: user.id,
+          spaceId: request.params.spaceId,
+        });
+        if (!space) {
+          return reply
+            .code(404)
+            .send({ code: "NOT_FOUND", message: "Space not found" });
+        }
+        return reply.code(200).send({ space });
+      } catch (error) {
+        return sendError(request, reply, error, "Failed to get space");
+      }
+    },
+  );
+
+  server.delete(
+    "/spaces/:spaceId",
+    {
+      schema: {
+        operationId: "deleteSpace",
+        summary: "Delete or leave a space",
+        description:
+          "The owner deletes the space for every member; anyone else leaves it with `action=leave`. A mismatched `action` fails with 403, so a role change can't turn a leave into a delete.",
+        tags: ["Spaces"],
+        security: [{ bearerAuth: [] }],
+        params: DeleteSpaceParamsSchema,
+        querystring: DeleteSpaceQuerySchema,
+        response: {
+          204: z.null(),
+          400: ErrorResponseSchema,
+          401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
+          404: ErrorResponseSchema,
+          500: ErrorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = await authenticateRequest(request);
 
       if (!user) {
         return reply.code(401).send({
@@ -131,9 +177,10 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
       }
 
       try {
-        const deleted = deleteUserSpace({
+        const deleted = await deleteUserSpace({
           userId: user.id,
           spaceId: request.params.spaceId,
+          action: request.query.action,
         });
         if (!deleted) {
           return reply.code(404).send({
@@ -143,11 +190,7 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
         }
         return reply.code(204).send(null);
       } catch (error) {
-        request.log.error(error, "Failed to delete space");
-        return reply.code(500).send({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to delete space",
-        });
+        return sendError(request, reply, error, "Failed to delete space");
       }
     },
   );
@@ -158,6 +201,8 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
       schema: {
         operationId: "updateSpace",
         summary: "Update a space",
+        description:
+          "Renames the space for every member. Only owners and admins can rename it.",
         tags: ["Spaces"],
         security: [{ bearerAuth: [] }],
         params: SpaceParamsSchema,
@@ -166,13 +211,14 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
           200: SpaceResponseSchema,
           400: ErrorResponseSchema,
           401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
           404: ErrorResponseSchema,
           500: ErrorResponseSchema,
         },
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       if (request.body.name === undefined) {
@@ -183,7 +229,7 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
       }
 
       try {
-        const space = updateUserSpace({
+        const space = await updateUserSpace({
           userId: user.id,
           spaceId: request.params.spaceId,
           name: request.body.name,
@@ -196,11 +242,7 @@ export const spaceRoutes: FastifyPluginAsyncZod = async (server) => {
         }
         return reply.code(200).send({ space });
       } catch (error) {
-        request.log.error(error, "Failed to update space");
-        return reply.code(500).send({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to update space",
-        });
+        return sendError(request, reply, error, "Failed to update space");
       }
     },
   );

@@ -39,7 +39,7 @@ export function buildRoutineColumns(
   const routineIds = new Set(activeRoutines.map((routine) => routine.id));
   const columns: RoutineColumn[] = activeRoutines.map((routine) => ({
     id: routine.id,
-    title: routine.title.trim().toUpperCase() || "ROUTINE",
+    title: routine.title.trim() || "Untitled routine",
     routine,
     habits: habits
       .filter((habit) => habit.routineId === routine.id)
@@ -54,7 +54,7 @@ export function buildRoutineColumns(
   if (unassignedHabits.length > 0) {
     columns.push({
       id: "unassigned",
-      title: "HABITS",
+      title: "No routine",
       routine: null,
       habits: unassignedHabits,
     });

@@ -1,9 +1,13 @@
+/**
+ * Group order is the order people need them: places first (the palette
+ * opens on "Go to Today"), then actions, projects, view toggles, settings.
+ */
 export const COMMAND_PALETTE_GROUPS = [
+  { id: "navigation", label: "Go to" },
   { id: "actions", label: "Actions" },
-  { id: "tabs", label: "Tabs" },
-  { id: "settings", label: "Settings" },
   { id: "projects", label: "Projects" },
   { id: "views", label: "Views" },
+  { id: "settings", label: "Settings" },
 ] as const;
 
 export type CommandPaletteGroupId =

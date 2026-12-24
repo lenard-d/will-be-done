@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import { DB, execSync, selectSync, syncDispatch } from "@will-be-done/hyperdb";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import { createTaskNextToListItem, createTaskNextToPlannedItem } from "./items";
-import { dailyEntriesByDailyListId, dailyEntryById } from "./dailyEntries";
+import { dailyEntriesByDailyListId, dailyEntryByTaskId } from "./dailyEntries";
 import { defaultTask, taskById } from "./tasks";
 import { defaultTaskTemplate } from "./taskTemplates";
 import { dailyEntriesTable, tasksTable, taskTemplatesTable } from "./tables";
+import { registeredSpaceSyncableTables } from "./syncMap";
 
 function createDB() {
   const db = new DB(new BptreeInmemDriver());
-  execSync(db.loadTables([tasksTable, taskTemplatesTable, dailyEntriesTable]));
+  execSync(db.loadTables(registeredSpaceSyncableTables));
   execSync(
     db.driver.insert(tasksTable.tableName, [
       { ...defaultTask, id: "selected", orderToken: "a0" },
@@ -22,6 +23,7 @@ function createDB() {
       {
         id: "selected",
         type: "dailyEntry",
+        taskId: "selected",
         dailyListId: "2026-10-08",
         orderToken: "a0",
         createdAt: 0,
@@ -29,6 +31,7 @@ function createDB() {
       {
         id: "neighbor",
         type: "dailyEntry",
+        taskId: "neighbor",
         dailyListId: "2026-10-08",
         orderToken: "a1",
         createdAt: 0,
@@ -60,7 +63,7 @@ describe("planned task insertion", () => {
         selectSync(db, {
           selector: dailyEntriesByDailyListId,
           args: { dailyListId: "2026-10-08" },
-        }).map((entry) => entry.id),
+        }).map((entry) => entry.taskId),
       ).toEqual(
         position === "before"
           ? ["new-task", "selected", "neighbor"]
@@ -80,7 +83,10 @@ describe("planned task insertion", () => {
       }),
     );
     expect(
-      selectSync(db, { selector: dailyEntryById, args: { id: "new-task" } }),
+      selectSync(db, {
+        selector: dailyEntryByTaskId,
+        args: { taskId: "new-task" },
+      }),
     ).toBeUndefined();
   });
 
@@ -95,7 +101,10 @@ describe("planned task insertion", () => {
       }),
     );
     expect(
-      selectSync(db, { selector: dailyEntryById, args: { id: "new-task" } }),
+      selectSync(db, {
+        selector: dailyEntryByTaskId,
+        args: { taskId: "new-task" },
+      }),
     ).toBeUndefined();
   });
 
@@ -116,7 +125,10 @@ describe("planned task insertion", () => {
       }),
     );
     expect(
-      selectSync(db, { selector: dailyEntryById, args: { id: "new-task" } }),
+      selectSync(db, {
+        selector: dailyEntryByTaskId,
+        args: { taskId: "new-task" },
+      }),
     ).toBeUndefined();
   });
 });

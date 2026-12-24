@@ -1,4 +1,4 @@
-import { useAsyncDispatch } from "@will-be-done/hyperdb/react";
+import { useAsyncDispatch, useSelectAsync } from "@will-be-done/hyperdb/react";
 import { Trash2, Info } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useFocusStore, parseColumnKey } from "@/store/focusSlice.ts";
@@ -6,10 +6,9 @@ import { getDOMSiblings } from "@/components/Focus/domNavigation.ts";
 import {
   appDeleteModel,
   dailyEntryType,
-  taskType,
+  itemByListItemId,
 } from "@will-be-done/slices/space";
 import { useIsMobile } from "@/hooks/use-mobile.ts";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory.ts";
 import { cn } from "@/lib/utils";
 import { Route as SpaceRoute } from "@/routes/spaces.$spaceId.tsx";
 
@@ -18,7 +17,7 @@ const ITEM_TYPES = new Set(["task", "template", dailyEntryType]);
 export const MobileTaskToolbar = () => {
   const isMobile = useIsMobile();
   const dispatch = useAsyncDispatch();
-  const { executeTaskCommand } = useTaskCommandHistory();
+  const select = useSelectAsync();
   const navigate = useNavigate();
   const { spaceId } = SpaceRoute.useParams();
   const focusKey = useFocusStore((s) => s.focusItemKey);
@@ -31,13 +30,7 @@ export const MobileTaskToolbar = () => {
     if (!focusKey || !parsed) return;
     if (!confirm("Delete this task?")) return;
     const [upKey, downKey] = getDOMSiblings(focusKey as string);
-    const deleteItem = () =>
-      dispatch(appDeleteModel({ id: parsed.id, modelType: parsed.type }));
-    if (parsed.type === taskType || parsed.type === dailyEntryType) {
-      void executeTaskCommand([parsed.id], deleteItem);
-    } else {
-      void deleteItem();
-    }
+    void dispatch(appDeleteModel({ id: parsed.id, modelType: parsed.type }));
     if (downKey) {
       useFocusStore.getState().focusByKey(downKey);
     } else if (upKey) {
@@ -49,11 +42,23 @@ export const MobileTaskToolbar = () => {
 
   const handleDetails = () => {
     if (!parsed) return;
+    const { id, type } = parsed;
+    if (type !== "task" && type !== "template" && type !== dailyEntryType) {
+      return;
+    }
 
-    void navigate({
-      to: "/spaces/$spaceId/item-details/$itemId",
-      params: { spaceId, itemId: parsed.id },
-    });
+    void (async () => {
+      // A day entry has its own ID; the details page shows its task.
+      const item = await select({
+        selector: itemByListItemId,
+        args: { id, modelType: type },
+      });
+      if (!item) return;
+      await navigate({
+        to: "/spaces/$spaceId/item-details/$itemId",
+        params: { spaceId, itemId: item.id },
+      });
+    })();
   };
 
   return (

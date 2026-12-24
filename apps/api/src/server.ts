@@ -5,6 +5,10 @@ import multipart from "@fastify/multipart";
 import staticPlugin from "@fastify/static";
 import swagger from "@fastify/swagger";
 import websocket from "@fastify/websocket";
+import { googleRoutes } from "./google/routes";
+import type { GoogleService } from "./google/service";
+import type { RateLimitConfig } from "./rateLimit";
+import { createAppRateLimiter, registerAppRateLimiting } from "./rateLimit";
 import scalarApiReference from "@scalar/fastify-api-reference";
 import {
   fastifyTRPCPlugin,
@@ -18,26 +22,61 @@ import {
 } from "fastify-type-provider-zod";
 import type { AppRouter } from "./appRouter";
 import { createContext } from "./trpc";
+import { getEnvConfig } from "./env";
 import { v1Routes } from "./http/v1";
+import { mcpRoutes } from "./mcp/routes";
+import {
+  makeAttachmentStorage,
+  type AttachmentStore,
+} from "./attachments/storage";
+import { syncV4Routes } from "./sync/routes";
+import type { DB } from "@will-be-done/hyperdb";
+import { setupSentryErrorHandler } from "./instrument";
+import { noopBackendAnalytics, type BackendAnalytics } from "./analytics";
 
 export interface CreateServerOptions {
   appRouter: AppRouter;
   logger?: boolean;
   serveFrontend?: boolean;
+  rateLimit?: RateLimitConfig;
+  mainDB?: DB;
+  analytics?: BackendAnalytics;
+  google?: GoogleService;
+  // Built from the environment when not given.
+  attachmentStorage?: AttachmentStore;
 }
 
 export function createServer({
   appRouter,
   logger = true,
   serveFrontend = true,
+  rateLimit = { backend: "memory" },
+  mainDB,
+  analytics = noopBackendAnalytics,
+  google,
+  attachmentStorage = makeAttachmentStorage(getEnvConfig()),
 }: CreateServerOptions) {
+  const rateLimitEnabled = rateLimit.enabled ?? true;
   const server = fastify({
     logger,
     bodyLimit: 100485760,
+    // Kamal reaches the app through a private container network and rewrites
+    // forwarded headers, so only private-network proxies are trusted.
+    trustProxy: ["loopback", "linklocal", "uniquelocal"],
   });
+
+  setupSentryErrorHandler(server);
 
   server.setValidatorCompiler(validatorCompiler);
   server.setSerializerCompiler(serializerCompiler);
+
+  // Register before every route/plugin so the broad per-IP limit covers the
+  // API surface. Public frontend files opt out; sensitive procedures add limits.
+  if (rateLimitEnabled) {
+    registerAppRateLimiting(server, rateLimit);
+  }
+
+  if (google) googleRoutes(server, google);
 
   server.register(websocket);
   server.register(multipart);
@@ -69,8 +108,21 @@ export function createServer({
     routePrefix: "/api/docs",
     configuration: {
       title: "Will Be Done API",
-      url: "/api/openapi.json",
+      content: () => server.swagger(),
       persistAuth: true,
+      authentication: {
+        preferredSecurityScheme: "bearerAuth",
+      },
+      onBeforeRequest: ({ request }) => {
+        try {
+          const token = globalThis.localStorage?.getItem("auth_token");
+          if (token) {
+            request.headers.set("Authorization", `Bearer ${token}`);
+          }
+        } catch {
+          // localStorage may be unavailable in restricted browser contexts.
+        }
+      },
       mcp: {
         disabled: true,
       },
@@ -84,15 +136,29 @@ export function createServer({
 
   server.register(v1Routes, {
     prefix: "/api/v1",
+    analytics,
+    attachmentStorage,
+  });
+  server.register(mcpRoutes, { prefix: "/api", analytics });
+  server.register(syncV4Routes, {
+    prefix: "/api/sync/v4",
+    mainDB,
   });
 
-  server.register(fastifyTRPCPlugin, {
-    prefix: "/api/trpc",
-    useWSS: true,
-    trpcOptions: {
-      router: appRouter,
-      createContext,
-    } satisfies FastifyTRPCPluginOptions<AppRouter>["trpcOptions"],
+  server.register(async (trpcServer) => {
+    const appRateLimiter = rateLimitEnabled
+      ? createAppRateLimiter(trpcServer, rateLimit)
+      : undefined;
+
+    trpcServer.register(fastifyTRPCPlugin, {
+      prefix: "/api/trpc",
+      useWSS: true,
+      trpcOptions: {
+        router: appRouter,
+        createContext: (options) =>
+          createContext({ ...options, rateLimiter: appRateLimiter, mainDB }),
+      } satisfies FastifyTRPCPluginOptions<AppRouter>["trpcOptions"],
+    });
   });
 
   server.get("/api/openapi.json", { schema: { hide: true } }, async () =>
@@ -102,10 +168,37 @@ export function createServer({
 
   if (serveFrontend) {
     const publicRoot = path.join(__dirname, "..", "public");
-    server.register(staticPlugin, { root: publicRoot });
+    const serviceWorkerPath = path.join(publicRoot, "sw.js");
+    server.register(async (frontend) => {
+      frontend.addHook("onRoute", (route) => {
+        route.config = { ...route.config, rateLimit: false };
+      });
+      frontend.register(staticPlugin, {
+        root: publicRoot,
+        setHeaders(response, filePath) {
+          if (filePath === serviceWorkerPath) {
+            // A service worker controls how the rest of the frontend is cached,
+            // so browsers and intermediary CDNs must always revalidate it.
+            response.setHeader(
+              "Cache-Control",
+              "no-cache, no-store, must-revalidate",
+            );
+          }
+        },
+      });
+    });
 
     server.setNotFoundHandler((request, reply) => {
-      if (request.url.startsWith("/api")) {
+      const [requestPath] = request.url.split("?", 1);
+      const isApiRequest =
+        requestPath === "/api" || requestPath.startsWith("/api/");
+      const isAssetRequest =
+        requestPath === "/assets" ||
+        requestPath.startsWith("/assets/") ||
+        requestPath.startsWith("/emoji/");
+      const isServiceWorkerRequest = requestPath === "/sw.js";
+
+      if (isApiRequest || isAssetRequest || isServiceWorkerRequest) {
         return reply.code(404).send({ error: "Not found" });
       }
 
@@ -122,6 +215,10 @@ export function createServer({
       }
     });
   }
+
+  server.addHook("onClose", async () => {
+    await analytics.shutdown();
+  });
 
   return server;
 }

@@ -13,32 +13,31 @@ COPY apps/slices/package.json ./apps/slices/
 # Install only the packages used by the web/api image. A root workspace install
 # also runs install scripts for unrelated apps such as apps/desktop.
 RUN corepack enable && pnpm --filter @will-be-done/web... --filter @will-be-done/api... install --frozen-lockfile
-# Copy the rest of the application source code
-COPY . .
+# Copy only the workspaces used by this image. Keeping the build context scoped
+# prevents unrelated local artifacts (for example Rust targets) from being sent
+# to the remote builder.
+COPY apps/web ./apps/web
+COPY apps/api ./apps/api
+COPY apps/slices ./apps/slices
 # Build the application using pnpm
 # Assumes your build script is named "build" in package.json
 WORKDIR /app/apps/web
 RUN pnpm exec vite build
 WORKDIR /app
+# Bun follows symlinks with statx, which kernels older than 4.11 (e.g. Synology
+# DSM) lack, so ship the API with a flat, symlink-free production node_modules.
+RUN pnpm --filter @will-be-done/api deploy --prod \
+  --config.inject-workspace-packages=true --config.node-linker=hoisted /prod/api
 
 # Stage 2: Create Bun runtime image
-FROM oven/bun:alpine AS runner
+FROM oven/bun:1.3.14-alpine AS runner
 WORKDIR /app
 
-# Copy the API files
-COPY --from=builder /app/apps/slices /app/apps/slices
-COPY --from=builder /app/apps/api /app/apps/api
+COPY --from=builder /prod/api /app/apps/api
 # Copy the built static files to the public directory
 COPY --from=builder /app/apps/web/dist /app/apps/api/public
 
-# Copy package files and install production dependencies for API
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
-COPY --from=builder /app/node_modules /app/node_modules
-COPY --from=builder /app/apps/api/node_modules /app/apps/api/node_modules
-COPY --from=builder /app/apps/slices/node_modules /app/apps/slices/node_modules
-
-# Keep the external wrapper path while preserving workspace-relative imports.
+# Create default storage directory and keep the external wbd wrapper path.
 RUN mkdir -p /app/tools /var/lib/will-be-done/db \
   && ln -s /app/apps/api/tools/wbd-agent-cli.ts /app/tools/wbd-agent-cli.ts \
   && chmod +x /app/apps/api/tools/wbd \
@@ -50,4 +49,4 @@ ENV WBD_DB_PATH=/var/lib/will-be-done/db
 EXPOSE 3000
 
 # Start Bun server
-CMD ["bun", "run", "/app/apps/api/src/start.ts"]
+CMD ["bun", "--preload", "/app/apps/api/src/instrument.ts", "/app/apps/api/src/start.ts"]

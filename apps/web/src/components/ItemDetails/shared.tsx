@@ -28,7 +28,10 @@ export function EditableTitle({
   ariaLabel?: string;
 }) {
   return (
-    <div className="flex items-start gap-2 whitespace-break-spaces [overflow-wrap:anywhere] ">
+    <div
+      data-details-title
+      className="flex items-start gap-2 whitespace-break-spaces [overflow-wrap:anywhere]"
+    >
       <div className="shrink-0">{icon}</div>
       <TextareaAutosize
         ref={isEditing ? textareaRef : undefined}
@@ -46,7 +49,7 @@ export function EditableTitle({
         data-enable-grammarly="false"
         aria-label={ariaLabel}
         className={cn(
-          "flex-1 resize-none bg-transparent text-sm font-medium leading-snug focus:outline-none placeholder:italic placeholder:text-content-tinted",
+          "flex-1 resize-none bg-transparent text-[15px] font-medium leading-snug focus:outline-none placeholder:italic placeholder:text-content-tinted",
           titleClassName ?? "text-content",
         )}
       />
@@ -56,6 +59,16 @@ export function EditableTitle({
 
 // ─── DetailRow ────────────────────────────────────────────────────────────────
 
+/** Property rows with hairlines between them. */
+export function DetailList({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="divide-y divide-task-panel-divider/60 text-[13px]">
+      {children}
+    </div>
+  );
+}
+
+/** One property: label on the left, value on the right, both centered. */
 export function DetailRow({
   icon,
   label,
@@ -66,11 +79,16 @@ export function DetailRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-start gap-2">
-      <span className="text-content-tinted mt-0.5">{icon}</span>
-      <div className="flex-1 min-w-0 flex">
-        <span className="text-content-tinted mr-1 shrink-0">{label}: </span>
-        <div className="min-w-0 flex-1 text-content">{children}</div>
+    <div className="flex min-h-8 items-center gap-3 py-1">
+      <span className="flex shrink-0 items-center gap-2 text-content-tinted [&>svg]:size-3.5">
+        {icon}
+        {label}
+      </span>
+      <div
+        data-detail-value
+        className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-1 text-right text-content"
+      >
+        {children}
       </div>
     </div>
   );
@@ -121,10 +139,10 @@ export function ProjectDetailRow({
   onEditClick: () => void;
 }) {
   return (
-    <DetailRow icon={<Folder className="h-3 w-3 shrink-0" />} label="Project">
+    <DetailRow icon={<Folder />} label="Project">
       <span className="inline-flex min-w-0 items-center gap-1">
         <button
-          className="min-w-0 cursor-pointer rounded px-1 -mx-1 hover:bg-task-panel-hover transition-colors text-left truncate"
+          className="min-w-0 cursor-pointer truncate rounded px-1 text-right transition-colors hover:bg-task-panel-hover"
           onClick={onOpenClick}
         >
           {project.icon || "🟡"} {project.title}
@@ -133,7 +151,7 @@ export function ProjectDetailRow({
           type="button"
           title="Move to project"
           aria-label="Move to project"
-          className="cursor-pointer rounded p-0.5 text-content-tinted hover:bg-task-panel-hover hover:text-content transition-colors"
+          className="-mr-1 cursor-pointer rounded p-0.5 text-content-tinted transition-colors hover:bg-task-panel-hover hover:text-content"
           onClick={onEditClick}
         >
           <Pencil className="h-3 w-3" />
@@ -155,11 +173,11 @@ export function SectionDetailRow({
   onChange: (projectSectionId: string) => void;
 }) {
   return (
-    <DetailRow icon={<Hash className="h-3 w-3 shrink-0" />} label="Section">
+    <DetailRow icon={<Hash />} label="Section">
       <select
         value={projectSectionId}
         onChange={(e) => onChange(e.target.value)}
-        className="bg-transparent text-content text-xs focus:outline-none cursor-pointer rounded px-1 -mx-1 hover:bg-task-panel-hover transition-colors"
+        className="-mr-1 cursor-pointer rounded bg-transparent px-1 text-right text-content transition-colors [text-align-last:right] hover:bg-task-panel-hover focus:outline-none"
       >
         {projectSections.map((section) => (
           <option

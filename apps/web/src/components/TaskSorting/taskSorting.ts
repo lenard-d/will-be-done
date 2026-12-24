@@ -1,4 +1,5 @@
 import type { ItemForDisplay } from "@will-be-done/slices/space";
+import { titleText } from "@/lib/plainTitle";
 
 export type TaskSortMode = "date" | "alphabetical" | "manual";
 
@@ -49,10 +50,14 @@ export function sortTaskItems<T extends ItemForDisplay>({
   if (mode === "manual") return [...items];
   return [...items].sort((left, right) => {
     if (mode === "alphabetical") {
-      return left.item.title.localeCompare(right.item.title, undefined, {
-        sensitivity: "base",
-        numeric: true,
-      });
+      return titleText(left.item.title).localeCompare(
+        titleText(right.item.title),
+        undefined,
+        {
+          sensitivity: "base",
+          numeric: true,
+        },
+      );
     }
     const leftDate = left.dailyList?.date;
     const rightDate = right.dailyList?.date;

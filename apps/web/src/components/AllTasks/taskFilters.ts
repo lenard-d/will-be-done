@@ -10,6 +10,7 @@ import type {
   ItemForDisplay,
   ProjectSection,
 } from "@will-be-done/slices/space";
+import { titleText } from "@/lib/plainTitle";
 
 function columnName(title: string) {
   return title.trim().toLowerCase();
@@ -57,7 +58,8 @@ export function filterTaskItems(
     ({ item, project, section, dailyList }) =>
       item.type === "task" &&
       (item.id === editingTaskId ||
-        ((!query || item.title.toLocaleLowerCase().includes(query)) &&
+        ((!query ||
+          titleText(item.title).toLocaleLowerCase().includes(query)) &&
           (!filters.states.length || filters.states.includes(item.state)) &&
           (!filters.projectIds.length ||
             filters.projectIds.includes(project.id)) &&

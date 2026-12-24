@@ -95,7 +95,7 @@ test("shows project emojis and status pills in task search on desktop and mobile
   await page.getByRole("menuitem", { name: /stash task/i }).click();
   await createProject(page, "Search preview");
   await projectSidebarLink(page, "Search preview").click();
-  await page.getByRole("button", { name: "🟡", exact: true }).click();
+  await page.getByRole("button", { name: "Change project icon" }).click();
   await page.locator('[data-slot="emoji-picker-search"]').fill("test tube");
   await page
     .locator('[data-slot="emoji-picker-emoji"]')
@@ -167,7 +167,7 @@ test("runs focused creation and sort commands after closing the command bar", as
   await openSpace(page, spaceName);
   await createTodayTask(page, "Alpha command task");
   await createTodayTask(page, "Bravo command task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   const rows = page.locator(
     '[data-task-sort-view="all-tasks"] [data-focusable-key^="task^^"]',
   );

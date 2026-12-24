@@ -1,5 +1,5 @@
 import { useRef, useState, useCallback } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import { useFocusStore, parseColumnKey } from "@/store/focusSlice.ts";
@@ -8,7 +8,10 @@ import {
   stashEntryType,
   habitById,
   habitType,
+  itemByListItemId,
   itemExists,
+  taskTemplateType,
+  taskType,
   isHabit,
   isTask,
   isTaskTemplate,
@@ -24,37 +27,61 @@ import {
   useItemDetailsSize,
   useItemDetailsOpen,
   useItemDetailsEditRequest,
+  useItemDetailsLayout,
 } from "@/components/ItemDetails/ItemDetailsStore.ts";
+import { useIsMobile } from "@/hooks/use-mobile.ts";
+import {
+  AnchoredItemDetails,
+  CenteredItemDetails,
+} from "./ItemDetailsOverlay.tsx";
 
 export function ItemDetails() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [isResizing, setIsResizing] = useState(false);
   const focusKey = useFocusStore((s) => s.focusItemKey);
   const parsed = focusKey ? parseColumnKey(focusKey) : null;
-  const isItemFocused =
-    parsed?.type === "task" ||
+  const listItemType =
+    parsed?.type === taskType ||
     parsed?.type === dailyEntryType ||
     parsed?.type === stashEntryType ||
-    parsed?.type === "template" ||
-    parsed?.type === habitType;
-  const itemId = isItemFocused ? parsed.id : null;
-  const { data: taskItemExists = false } = useAsyncSelector({
-    selector: itemExists,
-    args: { id: itemId ?? "" },
-    enabled: !!itemId && parsed?.type !== habitType,
-    defaultValue: false,
+    parsed?.type === taskTemplateType
+      ? parsed.type
+      : null;
+  // Day and Stash entries have their own IDs; details show the task behind.
+  const { data: focusedItem } = useAsyncSelector({
+    selector: itemByListItemId,
+    args: {
+      id: listItemType ? (parsed?.id ?? "") : "",
+      modelType: listItemType ?? taskType,
+    },
+    enabled: !!listItemType,
   });
+  const habitId = parsed?.type === habitType ? parsed.id : null;
   const { data: focusedHabit } = useAsyncSelector({
     selector: habitById,
-    args: { id: itemId ?? "" },
-    enabled: !!itemId && parsed?.type === habitType,
+    args: { id: habitId ?? "" },
+    enabled: !!habitId,
   });
-  const isVisible =
-    parsed?.type === habitType ? isHabit(focusedHabit) : taskItemExists;
+  const itemId = habitId ?? (listItemType ? (focusedItem?.id ?? null) : null);
+  const isVisible = habitId
+    ? isHabit(focusedHabit)
+    : !!listItemType && !!focusedItem;
 
   const width = useItemDetailsSize((s) => s.width);
   const setWidth = useItemDetailsSize((s) => s.setWidth);
-  const { isOpen: isPanelOpen, toggle } = useItemDetailsOpen();
+  const { isOpen: isPanelOpen, toggle, setOpen } = useItemDetailsOpen();
+  const layout = useItemDetailsLayout((s) => s.layout);
+  const isMobile = useIsMobile();
+  const isOverlay = layout !== "side";
+  // Focus may sit inside the floating details, so give it back to the task.
+  const closeOverlay = useCallback(() => {
+    setOpen(false);
+    const key = useFocusStore.getState().focusItemKey;
+    if (!key) return;
+    document
+      .querySelector<HTMLElement>(`[data-focusable-key="${CSS.escape(key)}"]`)
+      ?.focus();
+  }, [setOpen]);
   const {
     isEditingTitle,
     setIsEditingTitle,
@@ -65,6 +92,20 @@ export function ItemDetails() {
 
   // Escape closes panel (not while editing title)
   useGlobalListener("keydown", (e: KeyboardEvent) => {
+    // An open floating card closes first and keeps the task selected.
+    if (
+      e.key === "Escape" &&
+      isOverlay &&
+      isPanelOpen &&
+      isVisible &&
+      !isEditingAnyField &&
+      !e.defaultPrevented
+    ) {
+      e.preventDefault();
+      closeOverlay();
+      return;
+    }
+
     if (e.key === "Escape" && isVisible && !isEditingAnyField) {
       useFocusStore.getState().resetFocus();
       return;
@@ -97,6 +138,59 @@ export function ItemDetails() {
   );
 
   const hasItem = isVisible && !!itemId;
+
+  if (isOverlay) {
+    if (isMobile || !isPanelOpen || !hasItem || !itemId || !focusKey) {
+      return null;
+    }
+
+    // Next to the task its card already shows the title, so only the fields
+    // remain. The close button floats over the first row in both cases.
+    const showTitle = layout !== "anchored";
+    const content = (
+      <div
+        className={cn(
+          "relative",
+          showTitle
+            ? "[&_[data-details-title]]:pr-7"
+            : "[&_[data-detail-value]]:pr-7",
+        )}
+      >
+        <h2 className="sr-only">Details</h2>
+        <button
+          type="button"
+          onClick={closeOverlay}
+          aria-label="Close details"
+          title="Close details (Esc)"
+          className={cn(
+            "absolute right-2 z-10 flex size-6 cursor-pointer items-center justify-center rounded-md text-content-tinted-2 transition-colors hover:bg-surface-raised hover:text-content",
+            showTitle ? "top-2.5" : "top-4",
+          )}
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+        <ItemDetailsBody
+          itemId={itemId}
+          showTitle={showTitle}
+          isEditingTitle={isEditingTitle}
+          setIsEditingTitle={setIsEditingTitle}
+          isEditingDescription={isEditingDescription}
+          setIsEditingDescription={setIsEditingDescription}
+        />
+      </div>
+    );
+
+    return layout === "anchored" ? (
+      <AnchoredItemDetails focusKey={focusKey} onClose={closeOverlay}>
+        {content}
+      </AnchoredItemDetails>
+    ) : (
+      <CenteredItemDetails onClose={closeOverlay}>
+        {content}
+      </CenteredItemDetails>
+    );
+  }
+
   const panelWidth = isPanelOpen ? width : 0;
   const widthTransitionClass = isResizing
     ? "transition-none"
@@ -120,8 +214,11 @@ export function ItemDetails() {
       <button
         type="button"
         onClick={toggle}
+        aria-label={isPanelOpen ? "Hide details panel" : "Show details panel"}
+        aria-expanded={isPanelOpen}
+        title={isPanelOpen ? "Hide details (V)" : "Show details (V)"}
         className={cn(
-          "absolute top-1/2 -translate-y-1/2 z-10 w-3 h-6 bg-task-panel border border-task-panel-ring/40 border-r-0 rounded-l-md flex justify-center items-center cursor-pointer hover:brightness-125 focus:outline-none",
+          "absolute top-1/2 -translate-y-1/2 z-10 w-4 h-10 bg-surface-sidebar ring-1 ring-ring rounded-l-md flex justify-center items-center cursor-pointer text-content-tinted-2 hover:bg-surface-raised hover:text-content max-sm:hidden",
           buttonTransitionClass,
         )}
         style={{
@@ -133,12 +230,9 @@ export function ItemDetails() {
           width={3}
           height={6}
           fill="none"
-          className={cn(
-            "text-content-tinted transition-transform duration-300 ease-out",
-            {
-              "rotate-180": isPanelOpen,
-            },
-          )}
+          className={cn("transition-transform duration-300 ease-out", {
+            "rotate-180": isPanelOpen,
+          })}
         >
           <path
             stroke="currentColor"
@@ -154,8 +248,8 @@ export function ItemDetails() {
         className={cn(
           "absolute right-0 top-0 h-full",
           widthTransitionClass,
-          "bg-task-panel/95 backdrop-blur-sm safari:bg-task-panel safari:backdrop-blur-none",
-          isPanelOpen && "border-l border-task-panel-ring/20",
+          "bg-surface-sidebar",
+          isPanelOpen && "border-l border-ring",
           "overflow-hidden",
         )}
         style={{
@@ -173,6 +267,8 @@ export function ItemDetails() {
         )}
         <div
           aria-hidden={!isPanelOpen}
+          // A closed panel keeps its content mounted; inert keeps Tab out.
+          inert={!isPanelOpen}
           data-testid="item-details-panel"
           className={cn(
             "h-full overflow-y-auto transition-[transform,opacity] duration-300 ease-out",
@@ -182,12 +278,7 @@ export function ItemDetails() {
           )}
           style={{ width: `${width}px` }}
         >
-          {/* Header */}
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-task-panel-divider">
-            <span className="text-content-tinted text-xs font-medium flex-1">
-              Item Details
-            </span>
-          </div>
+          <h2 className="sr-only">Details</h2>
 
           {hasItem && itemId ? (
             <ItemDetailsBody
@@ -197,9 +288,27 @@ export function ItemDetails() {
               isEditingDescription={isEditingDescription}
               setIsEditingDescription={setIsEditingDescription}
             />
-          ) : null}
+          ) : (
+            <ItemDetailsEmpty />
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Shown when the panel is open but no task, template or habit has focus. */
+function ItemDetailsEmpty() {
+  return (
+    <div className="px-4 pt-8 text-[13px] leading-5 text-content-tinted-2">
+      <p className="text-content-tinted">No task selected</p>
+      <p className="mt-1">
+        Select a task to see its notes, checklist and repeat rule. Press{" "}
+        <kbd className="rounded border border-ring px-1 font-sans text-[12px]">
+          V
+        </kbd>{" "}
+        to hide this panel.
+      </p>
     </div>
   );
 }
@@ -320,8 +429,10 @@ function ItemDetailsBody({
   isEditingDescription,
   setIsEditingDescription,
   onItemIdChange,
+  showTitle,
 }: {
   itemId: string;
+  showTitle?: boolean;
   isEditingTitle: boolean;
   setIsEditingTitle: (v: boolean) => void;
   isEditingDescription: boolean;
@@ -343,6 +454,7 @@ function ItemDetailsBody({
         habit={habit}
         isEditingTitle={isEditingTitle}
         setIsEditingTitle={setIsEditingTitle}
+        showTitle={showTitle}
       />
     );
   }
@@ -356,6 +468,7 @@ function ItemDetailsBody({
         isEditingDescription={isEditingDescription}
         setIsEditingDescription={setIsEditingDescription}
         onItemIdChange={onItemIdChange}
+        showTitle={showTitle}
       />
     );
   }
@@ -369,6 +482,7 @@ function ItemDetailsBody({
         isEditingDescription={isEditingDescription}
         setIsEditingDescription={setIsEditingDescription}
         onItemIdChange={onItemIdChange}
+        showTitle={showTitle}
       />
     );
   }

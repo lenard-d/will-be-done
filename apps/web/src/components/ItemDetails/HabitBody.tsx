@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { format } from "date-fns";
 import {
   Archive,
   CalendarDays,
@@ -33,17 +32,21 @@ import {
 import { buildHabitStats } from "@/components/Habits/habitStats";
 import { buildFocusKey, useFocusStore } from "@/store/focusSlice";
 import { useTitleEditing } from "./hooks";
-import { DetailRow, EditableTitle } from "./shared";
+import { DetailList, DetailRow, EditableTitle } from "./shared";
 import { HabitHeatmap } from "./HabitHeatmap";
+import { formatDetailTime } from "./formatDetailTime";
 
 export function HabitBody({
   habit,
   isEditingTitle,
   setIsEditingTitle,
+  showTitle = true,
 }: {
   habit: Habit;
   isEditingTitle: boolean;
   setIsEditingTitle: (value: boolean) => void;
+  /** Off when the habit card with its title sits right next to the details. */
+  showTitle?: boolean;
 }) {
   const dispatch = useAsyncDispatch();
   const { data: routines = [] } = useAsyncSelector({
@@ -102,39 +105,40 @@ export function HabitBody({
   }, [habit.id, habit.type]);
 
   return (
-    <div className="px-3 py-3 space-y-3">
-      <EditableTitle
-        icon={
-          <CheckboxComp
-            checked={metric?.isDoneToday ?? false}
-            onChange={() =>
-              void dispatch(toggleHabitToday({ habitId: habit.id }))
-            }
-            ariaLabel={
-              metric?.isDoneToday ? "Mark habit as todo" : "Mark habit as done"
-            }
-          />
-        }
-        isEditing={isEditingTitle}
-        editingTitle={editingTitle}
-        titleClassName={
-          metric?.isDoneToday
-            ? "line-through text-content-tinted"
-            : "text-content"
-        }
-        setTitleDraft={setTitleDraft}
-        handleTitleKeyDown={handleTitleKeyDown}
-        textareaRef={textareaRef}
-        saveTitle={saveTitle}
-        setIsEditingTitle={setIsEditingTitle}
-        ariaLabel="Edit habit title in details"
-      />
+    <div className="space-y-3 px-3 py-3">
+      {showTitle && (
+        <EditableTitle
+          icon={
+            <CheckboxComp
+              checked={metric?.isDoneToday ?? false}
+              onChange={() =>
+                void dispatch(toggleHabitToday({ habitId: habit.id }))
+              }
+              ariaLabel={
+                metric?.isDoneToday
+                  ? "Mark habit as todo"
+                  : "Mark habit as done"
+              }
+            />
+          }
+          isEditing={isEditingTitle}
+          editingTitle={editingTitle}
+          titleClassName={
+            metric?.isDoneToday
+              ? "line-through text-content-tinted"
+              : "text-content"
+          }
+          setTitleDraft={setTitleDraft}
+          handleTitleKeyDown={handleTitleKeyDown}
+          textareaRef={textareaRef}
+          saveTitle={saveTitle}
+          setIsEditingTitle={setIsEditingTitle}
+          ariaLabel="Edit habit title in details"
+        />
+      )}
 
-      <div className="space-y-2 text-xs">
-        <DetailRow
-          icon={<FolderInput className="h-3 w-3 shrink-0" />}
-          label="Routine"
-        >
+      <DetailList>
+        <DetailRow icon={<FolderInput />} label="Routine">
           <select
             aria-label="Habit routine"
             value={getHabitRoutineSelection(
@@ -154,7 +158,7 @@ export function HabitBody({
                 }),
               )
             }
-            className="bg-transparent text-content text-xs focus:outline-none cursor-pointer rounded px-1 -mx-1 hover:bg-task-panel-hover transition-colors"
+            className="-mr-1 cursor-pointer rounded bg-transparent px-1 text-right text-content transition-colors [text-align-last:right] hover:bg-task-panel-hover focus:outline-none"
           >
             <option
               value={UNASSIGNED_ROUTINE_ID}
@@ -174,10 +178,7 @@ export function HabitBody({
           </select>
         </DetailRow>
 
-        <DetailRow
-          icon={<Clock3 className="h-3 w-3 shrink-0" />}
-          label="Target"
-        >
+        <DetailRow icon={<Clock3 />} label="Target">
           <div>
             <input
               key={`${habit.id}:${habit.targetTime ?? ""}`}
@@ -211,7 +212,7 @@ export function HabitBody({
                 }
               }}
               aria-invalid={targetTimeError ? true : undefined}
-              className="w-20 rounded bg-transparent px-1 -mx-1 text-content placeholder:italic placeholder:text-content-tinted focus:outline-none focus:ring-1 focus:ring-accent hover:bg-task-panel-hover"
+              className="-mr-1 w-20 rounded bg-transparent px-1 text-right text-content placeholder:italic placeholder:text-content-tinted focus:outline-none focus:ring-1 focus:ring-accent hover:bg-task-panel-hover"
             />
             {targetTimeError && (
               <div className="mt-1 text-[11px] text-notice" role="alert">
@@ -221,29 +222,20 @@ export function HabitBody({
           </div>
         </DetailRow>
 
-        <DetailRow
-          icon={<CalendarDays className="h-3 w-3 shrink-0" />}
-          label="Created"
-        >
-          {format(new Date(habit.createdAt), "MMM d, yyyy, h:mm a")}
+        <DetailRow icon={<CalendarDays />} label="Created">
+          {formatDetailTime(habit.createdAt)}
         </DetailRow>
 
-        <DetailRow
-          icon={<Flame className="h-3 w-3 shrink-0" />}
-          label="Current streak"
-        >
+        <DetailRow icon={<Flame />} label="Current streak">
           {metric?.currentStreak ?? 0} days
         </DetailRow>
 
-        <DetailRow
-          icon={<History className="h-3 w-3 shrink-0" />}
-          label="Last completion"
-        >
+        <DetailRow icon={<History />} label="Last completion">
           {metric?.lastCompletedAt
-            ? format(new Date(metric.lastCompletedAt), "MMM d, yyyy, h:mm a")
+            ? formatDetailTime(metric.lastCompletedAt)
             : "Never"}
         </DetailRow>
-      </div>
+      </DetailList>
 
       <HabitHeatmap habitId={habit.id} completions={completions} />
 

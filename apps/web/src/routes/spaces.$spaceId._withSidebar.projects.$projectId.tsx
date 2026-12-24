@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ProjectDetailView } from "@/components/ProjectView/ProjectDetailView.tsx";
 import { preloadSelectorAsync } from "@will-be-done/hyperdb";
 import {
-  doneProjectSectionItemsForDisplay,
+  projectSectionDoneTasksCount,
   projectByIdOrDefault,
   projectSectionsByProjectId,
   projectSectionItemsForDisplayChildren,
@@ -43,8 +43,8 @@ export const Route = createFileRoute(
     for (const section of sections) {
       appendPromise(
         preloadSelectorAsync(db, {
-          selector: doneProjectSectionItemsForDisplay,
-          args: { projectSectionId: section.id, limited: true },
+          selector: projectSectionDoneTasksCount,
+          args: { projectSectionId: section.id },
         }),
       );
     }

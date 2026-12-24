@@ -5,8 +5,9 @@ import {
   CalendarDays,
   Check,
   Clock3,
-  FolderKanban,
   FolderInput,
+  Inbox,
+  ListTodo,
   Keyboard,
   PanelLeft,
   Pencil,
@@ -15,6 +16,7 @@ import {
   Settings,
   SlidersHorizontal,
   SquareKanban,
+  Sun,
   Trash2,
   WalletCards,
 } from "lucide-react";
@@ -28,13 +30,11 @@ import {
 import {
   activeHabits,
   activeRoutines,
-  addToDailyList,
   allProjectsSorted,
   allTasksForDisplay,
   allTasks,
-  stashEntryAllIds,
+  stashEntryAllTaskIds,
   archiveHabit,
-  createDailyListIfNotPresent,
   createProject,
   dailyEntryType,
   deleteHabits,
@@ -48,6 +48,8 @@ import {
   taskType,
   toggleHabitToday,
   toggleTaskState,
+  scheduleTask,
+  itemByListItemId,
 } from "@will-be-done/slices/space";
 import {
   CommandDialog,
@@ -62,7 +64,6 @@ import { promptDialog } from "@/components/ui/prompt-dialog-service";
 import { isDemoMode, authUtils } from "@/lib/auth";
 import { useItemDetailsOpen } from "@/components/ItemDetails/ItemDetailsStore";
 import { parseColumnKey, useFocusStore } from "@/store/focusSlice";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory";
 import { useSpaceSettingsStore } from "@/components/SpaceSettings/spaceSettingsStore";
 import { useStashOpen } from "@/components/DaysBoard/StashStore";
 import { Route } from "@/routes/spaces.$spaceId";
@@ -85,20 +86,24 @@ import {
   FocusedTaskShortcutCommands,
   type TaskShortcutEvent,
 } from "./FocusedTaskShortcutCommands";
+import { titleText } from "@/lib/plainTitle";
+import { useHistoryReplay } from "@/hooks/useHistoryReplay";
 
 export const TOGGLE_SIDEBAR_EVENT = "wbd:toggle-sidebar";
 
 type PaletteCommandId =
   | "create-project"
   | "switch-space"
-  | "tasks-tab"
-  | "timeline-tab"
-  | "habits-tab"
+  | "go-today"
+  | "go-timeline"
+  | "go-inbox"
+  | "go-all-tasks"
+  | "go-habits"
+  | "go-stats"
   | "space-settings"
   | "toggle-sidebar"
   | "toggle-stash"
   | "toggle-details"
-  | "stats-view"
   | "keyboard-shortcuts"
   | "cycle-task-sort"
   | "undo-task"
@@ -114,6 +119,48 @@ type PaletteCommand = {
 };
 
 const PALETTE_COMMANDS: readonly PaletteCommand[] = [
+  {
+    id: "go-today",
+    group: "navigation",
+    label: "Today",
+    keywords: "go today day agenda now",
+    icon: Sun,
+  },
+  {
+    id: "go-timeline",
+    group: "navigation",
+    label: "Timeline",
+    keywords: "go timeline week schedule plan",
+    icon: CalendarDays,
+  },
+  {
+    id: "go-inbox",
+    group: "navigation",
+    label: "Inbox",
+    keywords: "go inbox capture",
+    icon: Inbox,
+  },
+  {
+    id: "go-all-tasks",
+    group: "navigation",
+    label: "All tasks",
+    keywords: "go tasks projects all columns",
+    icon: ListTodo,
+  },
+  {
+    id: "go-habits",
+    group: "navigation",
+    label: "Habits",
+    keywords: "go habits routines",
+    icon: Repeat2,
+  },
+  {
+    id: "go-stats",
+    group: "navigation",
+    label: "Stats",
+    keywords: "go stats statistics metrics",
+    icon: BarChart3,
+  },
   {
     id: "keyboard-shortcuts",
     group: "settings",
@@ -160,27 +207,6 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
     icon: SquareKanban,
   },
   {
-    id: "tasks-tab",
-    group: "tabs",
-    label: "Tasks",
-    keywords: "tasks projects all plan",
-    icon: FolderKanban,
-  },
-  {
-    id: "timeline-tab",
-    group: "tabs",
-    label: "Timeline",
-    keywords: "timeline week schedule",
-    icon: CalendarDays,
-  },
-  {
-    id: "habits-tab",
-    group: "tabs",
-    label: "Habits",
-    keywords: "habits routines",
-    icon: Repeat2,
-  },
-  {
     id: "space-settings",
     group: "settings",
     label: "Space settings",
@@ -206,17 +232,10 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
   {
     id: "toggle-details",
     group: "views",
-    label: "Toggle card details",
+    label: "Toggle details panel",
     keywords: "details inspector card",
     icon: SlidersHorizontal,
     shortcut: getShortcutLabel("card-details-toggle"),
-  },
-  {
-    id: "stats-view",
-    group: "views",
-    label: "Open statistics",
-    keywords: "stats habits metrics",
-    icon: BarChart3,
   },
 ];
 
@@ -249,7 +268,7 @@ export function CommandPalette() {
     args: {},
   });
   const { data: stashTaskIds = [] } = useAsyncSelector({
-    selector: stashEntryAllIds,
+    selector: stashEntryAllTaskIds,
     args: {},
   });
   const stashedTaskIds = useMemo(() => new Set(stashTaskIds), [stashTaskIds]);
@@ -275,15 +294,28 @@ export function CommandPalette() {
     () => (focusItemKey ? parseColumnKey(focusItemKey) : null),
     [focusItemKey],
   );
+  const focusedListItemType =
+    focusedItem?.type === taskType ||
+    focusedItem?.type === dailyEntryType ||
+    focusedItem?.type === stashEntryType
+      ? focusedItem.type
+      : null;
+  // Day and Stash entries have their own IDs; commands act on the task.
+  const { data: focusedListItem } = useAsyncSelector({
+    selector: itemByListItemId,
+    args: {
+      id: focusedListItemType ? (focusedItem?.id ?? "") : "",
+      modelType: focusedListItemType ?? taskType,
+    },
+    enabled: !!focusedListItemType,
+  });
+  const focusedTaskId = focusedListItemType ? focusedListItem?.id : undefined;
   const focusedTask = useMemo(
     () =>
-      focusedItem &&
-      (focusedItem.type === taskType ||
-        focusedItem.type === dailyEntryType ||
-        focusItemKey?.startsWith(`${stashEntryType}^^`))
-        ? tasks.find((task) => task.id === focusedItem.id)
+      focusedTaskId
+        ? tasks.find((task) => task.id === focusedTaskId)
         : undefined,
-    [focusItemKey, focusedItem, tasks],
+    [focusedTaskId, tasks],
   );
   const focusedHabit = useMemo(
     () =>
@@ -307,8 +339,7 @@ export function CommandPalette() {
   const toggleStash = useStashOpen((state) => state.toggle);
   const toggleDetails = useItemDetailsOpen((state) => state.toggle);
   const setDetailsOpen = useItemDetailsOpen((state) => state.setOpen);
-  const { executeTaskCommand, undoTaskCommand, redoTaskCommand } =
-    useTaskCommandHistory();
+  const { undoTaskCommand, redoTaskCommand } = useHistoryReplay();
 
   const runShortcut = useCallback(
     (shortcut: TaskShortcutEvent) => {
@@ -424,52 +455,41 @@ export function CommandPalette() {
   const toggleFocusedTask = useCallback(() => {
     if (!focusedTask) return;
     setOpen(false);
-    void executeTaskCommand([focusedTask.id], () =>
-      dispatch(toggleTaskState({ taskId: focusedTask.id })),
-    );
-  }, [dispatch, executeTaskCommand, focusedTask]);
+    void dispatch(toggleTaskState({ taskId: focusedTask.id }));
+  }, [dispatch, focusedTask]);
 
   const scheduleFocusedTaskToday = useCallback(() => {
     if (!focusedTask) return;
     setOpen(false);
-    void executeTaskCommand([focusedTask.id], async () => {
-      const dailyList = await dispatch(
-        createDailyListIfNotPresent({ date: getDMY(new Date()) }),
-      );
-      await dispatch(
-        addToDailyList({
-          taskId: focusedTask.id,
-          dailyListId: dailyList.id,
-          position: "append",
-        }),
-      );
-    });
-  }, [dispatch, executeTaskCommand, focusedTask]);
+    void dispatch(
+      scheduleTask({
+        taskId: focusedTask.id,
+        date: getDMY(new Date()),
+        position: "append",
+      }),
+    );
+  }, [dispatch, focusedTask]);
 
   const moveFocusedTask = useCallback(
     (projectId: string) => {
       if (!focusedTask) return;
       setOpen(false);
-      void executeTaskCommand([focusedTask.id], () =>
-        dispatch(moveTaskToProject({ taskId: focusedTask.id, projectId })),
-      );
+      void dispatch(moveTaskToProject({ taskId: focusedTask.id, projectId }));
     },
-    [dispatch, executeTaskCommand, focusedTask],
+    [dispatch, focusedTask],
   );
 
   const deleteFocusedTask = useCallback(() => {
     if (
       !focusedTask ||
-      !window.confirm(`Permanently delete "${focusedTask.title}"?`)
+      !window.confirm(`Permanently delete "${titleText(focusedTask.title)}"?`)
     ) {
       return;
     }
     setOpen(false);
-    void executeTaskCommand([focusedTask.id], () =>
-      dispatch(deleteTasks({ ids: [focusedTask.id] })),
-    );
+    void dispatch(deleteTasks({ ids: [focusedTask.id] }));
     useFocusStore.getState().resetFocus();
-  }, [dispatch, executeTaskCommand, focusedTask]);
+  }, [dispatch, focusedTask]);
 
   const toggleFocusedHabit = useCallback(() => {
     if (!focusedHabit) return;
@@ -533,14 +553,29 @@ export function CommandPalette() {
         case "switch-space":
           void navigate({ to: "/spaces" });
           break;
-        case "tasks-tab":
-          navigateToTasks();
+        case "go-today":
+          void navigate({
+            to: "/spaces/$spaceId/dates/$date",
+            params: { spaceId, date: format(new Date(), "yyyy-MM-dd") },
+          });
           break;
-        case "timeline-tab":
+        case "go-timeline":
           navigateToTimeline();
           break;
-        case "habits-tab":
+        case "go-inbox":
+          void navigate({
+            to: "/spaces/$spaceId/projects/$projectId",
+            params: { spaceId, projectId: "inbox" },
+          });
+          break;
+        case "go-all-tasks":
+          navigateToTasks();
+          break;
+        case "go-habits":
           navigateToHabits();
+          break;
+        case "go-stats":
+          void navigate({ to: "/spaces/$spaceId/stats", params: { spaceId } });
           break;
         case "space-settings":
           openSettings(getSpaceName(spaceId));
@@ -553,9 +588,6 @@ export function CommandPalette() {
           break;
         case "toggle-details":
           toggleDetails();
-          break;
-        case "stats-view":
-          void navigate({ to: "/spaces/$spaceId/stats", params: { spaceId } });
           break;
         default: {
           const exhaustiveCommandId: never = commandId;
@@ -601,7 +633,7 @@ export function CommandPalette() {
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="Search tasks, actions, projects..."
+        placeholder="Search tasks or type a command"
       />
       <CommandList>
         <CommandEmpty>No matching tasks or commands.</CommandEmpty>
@@ -628,7 +660,7 @@ export function CommandPalette() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">
-                      {item.title || "Untitled task"}
+                      {titleText(item.title) || "Untitled task"}
                     </span>
                     <span className="block truncate text-xs text-content-tinted">
                       {project.title}
@@ -647,7 +679,7 @@ export function CommandPalette() {
           </CommandGroup>
         )}
         {focusedTask && (
-          <CommandGroup heading={`Task · ${focusedTask.title}`}>
+          <CommandGroup heading={`Task · ${titleText(focusedTask.title)}`}>
             <FocusedTaskShortcutCommands
               task={focusedTask}
               isScheduled={focusedTaskIsScheduled}
@@ -715,7 +747,7 @@ export function CommandPalette() {
               </CommandItem>
             ))}
             <CommandItem
-              className="text-red-400 data-[selected=true]:text-white"
+              className="text-red-400 data-[selected=true]:text-red-300"
               disabled={isEditing}
               value="Delete task remove permanently"
               onSelect={deleteFocusedTask}
@@ -788,7 +820,7 @@ export function CommandPalette() {
               <span>Archive habit</span>
             </CommandItem>
             <CommandItem
-              className="text-red-400 data-[selected=true]:text-white"
+              className="text-red-400 data-[selected=true]:text-red-300"
               value="Delete habit remove permanently"
               onSelect={deleteFocusedHabit}
             >
@@ -833,29 +865,28 @@ export function CommandPalette() {
                   </CommandItem>
                 );
               })}
-              {projectsForGroup.map((project) => {
-                return (
-                  <CommandItem
-                    key={`project-${project.id}`}
-                    value={`project ${project.title}`}
-                    onSelect={() => {
-                      setOpen(false);
-                      void navigate({
-                        to: "/spaces/$spaceId/projects/$projectId",
-                        params: { spaceId, projectId: project.id },
-                      });
-                    }}
-                  >
-                    <span className="w-4 shrink-0 text-center text-base leading-none">
-                      {project.icon || "🟡"}
-                    </span>
-                    <span className="truncate">{project.title}</span>
-                    {project.isInbox && (
-                      <CommandShortcut>Inbox</CommandShortcut>
-                    )}
-                  </CommandItem>
-                );
-              })}
+              {projectsForGroup
+                .filter((project) => !project.isInbox)
+                .map((project) => {
+                  return (
+                    <CommandItem
+                      key={`project-${project.id}`}
+                      value={`project ${project.title}`}
+                      onSelect={() => {
+                        setOpen(false);
+                        void navigate({
+                          to: "/spaces/$spaceId/projects/$projectId",
+                          params: { spaceId, projectId: project.id },
+                        });
+                      }}
+                    >
+                      <span className="w-4 shrink-0 text-center text-base leading-none">
+                        {project.icon || "🟡"}
+                      </span>
+                      <span className="truncate">{project.title}</span>
+                    </CommandItem>
+                  );
+                })}
             </CommandGroup>
           );
         })}

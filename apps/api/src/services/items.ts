@@ -1,13 +1,14 @@
-import { selectSync } from "@will-be-done/hyperdb";
+import { selectAsync } from "@will-be-done/hyperdb";
 import {
   projectSectionById,
   projectSectionItems,
   projectSectionTasksByState,
+  type Note,
   type TaskTemplate,
 } from "@will-be-done/slices/space";
 import { getSpaceDatabase } from "./databaseAccess";
 import { ResourceNotFoundError } from "./errors";
-import { toPublicTask, type PublicTask } from "./tasks";
+import { getTaskSchedules, toPublicTask, type PublicTask } from "./tasks";
 
 export interface PublicTaskTemplate {
   type: "template";
@@ -18,11 +19,39 @@ export interface PublicTaskTemplate {
   nature: "red" | "green" | "unknown";
   repeatRule: string;
   repeatRuleDtStart: number;
+  time: string | null;
+  durationMinutes: number | null;
+  createdBy: string | null;
+  createdByAgent: string | null;
   createdAt: number;
   lastGeneratedAt: number;
 }
 
-export type PublicItem = PublicTask | PublicTaskTemplate;
+export interface PublicNote {
+  type: "note";
+  id: string;
+  title: string;
+  content?: string;
+  projectSectionId: string;
+  createdBy: string | null;
+  createdByAgent: string | null;
+  createdAt: number;
+}
+
+export type PublicItem = PublicTask | PublicTaskTemplate | PublicNote;
+
+export function toPublicNote(note: Note): PublicNote {
+  return {
+    type: "note",
+    id: note.id,
+    title: note.title,
+    ...(note.content === undefined ? {} : { content: note.content }),
+    projectSectionId: note.projectSectionId,
+    createdBy: note.createdBy ?? null,
+    createdByAgent: note.createdByAgent ?? null,
+    createdAt: note.createdAt,
+  };
+}
 
 export function toPublicTaskTemplate(
   template: TaskTemplate,
@@ -36,12 +65,16 @@ export function toPublicTaskTemplate(
     nature: template.nature ?? "unknown",
     repeatRule: template.repeatRule,
     repeatRuleDtStart: template.repeatRuleDtStart,
+    time: template.time ?? null,
+    durationMinutes: template.durationMinutes ?? null,
+    createdBy: template.createdBy ?? null,
+    createdByAgent: template.createdByAgent ?? null,
     createdAt: template.createdAt,
     lastGeneratedAt: template.lastGeneratedAt,
   };
 }
 
-export function listSectionItems({
+export async function listSectionItems({
   spaceId,
   sectionId,
   userId,
@@ -51,26 +84,42 @@ export function listSectionItems({
   sectionId: string;
   userId: string;
   taskState?: "todo" | "done";
-}): PublicItem[] {
-  const db = getSpaceDatabase(spaceId, userId);
+}): Promise<PublicItem[]> {
+  const db = await getSpaceDatabase(spaceId, userId);
 
-  const section = selectSync(db, {
+  const section = await selectAsync(db, {
     selector: projectSectionById,
     args: { id: sectionId },
   });
   if (!section) throw new ResourceNotFoundError("Project section");
 
   if (taskState === "done") {
-    return selectSync(db, {
+    const tasks = await selectAsync(db, {
       selector: projectSectionTasksByState,
       args: { projectSectionId: sectionId, state: "done" },
-    }).map((task) => toPublicTask(db, task));
+    });
+    const schedules = await getTaskSchedules(
+      db,
+      tasks.map((task) => task.id),
+    );
+    return tasks.map((task) =>
+      toPublicTask(task, schedules.get(task.id) ?? null),
+    );
   }
 
-  return selectSync(db, {
+  const items = await selectAsync(db, {
     selector: projectSectionItems,
     args: { projectSectionId: sectionId },
-  }).map((item) =>
-    item.type === "task" ? toPublicTask(db, item) : toPublicTaskTemplate(item),
+  });
+  const schedules = await getTaskSchedules(
+    db,
+    items.flatMap((item) => (item.type === "task" ? [item.id] : [])),
   );
+  return items.map((item) => {
+    if (item.type === "task") {
+      return toPublicTask(item, schedules.get(item.id) ?? null);
+    }
+    if (item.type === "note") return toPublicNote(item);
+    return toPublicTaskTemplate(item);
+  });
 }

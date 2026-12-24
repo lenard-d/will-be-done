@@ -1,19 +1,23 @@
-import { deleteRows, v } from "@will-be-done/hyperdb";
+import { deleteRows, v, type ActionGenerator } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
-import { defaultTask } from "./tasks";
+import { defaultTask, taskById } from "./tasks";
+import { dailyEntryByTaskId } from "./dailyEntries";
+import {
+  canDropModel,
+  getDropModelData,
+  shouldMoveOutOfStash,
+} from "./dropRules";
 import { appTypeSlicesMap } from "./maps";
+import { UNASSIGNED_ROUTINE_ID } from "./habits";
 import {
   AnyModel,
+  AnyModelType,
   possibleModelType,
+  routineType,
   stashEntriesTable,
-  stashEntryType,
   taskType,
+  isStashEntry,
 } from "./tables";
-
-const shouldMoveOutOfStash = (targetModelType: string, dropModelType: string) =>
-  dropModelType === stashEntryType &&
-  targetModelType !== stashEntryType &&
-  targetModelType !== "stash";
 
 export const appById = selector({
   name: "appById",
@@ -47,6 +51,32 @@ export const appByIdOrDefault = selector({
   },
 });
 
+export const appDropModelData = selector({
+  name: "appDropModelData",
+  args: { id: v.string(), modelType: possibleModelType },
+  handler: function* ({ id, modelType }) {
+    // The stash and the "no routine" list exist without rows.
+    if (
+      modelType === "stash" ||
+      (modelType === routineType && id === UNASSIGNED_ROUTINE_ID)
+    ) {
+      return { modelId: id, modelType };
+    }
+    const model = yield* appById({ id, modelType });
+    if (!model) return undefined;
+    const task =
+      model.type === "dailyEntry" || model.type === "stashEntry"
+        ? yield* taskById({ id: model.taskId })
+        : undefined;
+    const taskId = model.type === "task" ? model.id : task?.id;
+    const dailyEntry =
+      taskId && model.type !== "dailyEntry"
+        ? yield* dailyEntryByTaskId({ taskId })
+        : undefined;
+    return getDropModelData(model, task, dailyEntry?.dailyListId);
+  },
+});
+
 export const appCanDrop = selector({
   name: "appCanDrop",
   skipTrace: true,
@@ -57,30 +87,12 @@ export const appCanDrop = selector({
     dropModelType: possibleModelType,
   },
   handler: function* appCanDrop({ id, modelType, dropId, dropModelType }) {
-    const slice = appTypeSlicesMap[modelType];
-    if (!slice) throw new Error(`Unknown model type: ${modelType}`);
-
-    const model = yield* appById({
-      id,
-      modelType,
+    const target = yield* appDropModelData({ id, modelType });
+    const source = yield* appDropModelData({
+      id: dropId,
+      modelType: dropModelType,
     });
-    const targetModelType = model?.type ?? modelType;
-    const effectiveDropModelType = shouldMoveOutOfStash(
-      targetModelType,
-      dropModelType,
-    )
-      ? taskType
-      : dropModelType;
-
-    if (!model) {
-      // For virtual models (e.g. stash) that have no DB row, use modelType directly
-      return yield* slice.canDrop(id, dropId, effectiveDropModelType);
-    }
-
-    const modelSlice = appTypeSlicesMap[model.type];
-    if (!modelSlice) throw new Error(`Unknown model type: ${model.type}`);
-
-    return yield* modelSlice.canDrop(id, dropId, effectiveDropModelType);
+    return !!source && !!target && canDropModel(source, target);
   },
 });
 
@@ -99,7 +111,10 @@ export const appHandleDrop = action({
     dropId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
+    // Validate current rows before moving anything or removing a stash entry.
+    if (!(yield* appCanDrop({ id, modelType, dropId, dropModelType }))) return;
+
     const slice = appTypeSlicesMap[modelType];
     if (!slice) throw new Error(`Unknown model type: ${modelType}`);
 
@@ -115,10 +130,21 @@ export const appHandleDrop = action({
     const effectiveDropModelType = shouldDeleteStashEntry
       ? taskType
       : dropModelType;
+    const droppedModel = shouldDeleteStashEntry
+      ? yield* appById({ id: dropId, modelType: dropModelType })
+      : undefined;
+    const effectiveDropId = isStashEntry(droppedModel)
+      ? droppedModel.taskId
+      : dropId;
 
     if (!model) {
       // For virtual models (e.g. stash) that have no DB row, use modelType directly
-      yield* slice.handleDrop(id, dropId, effectiveDropModelType, edge);
+      yield* slice.handleDrop(
+        id,
+        effectiveDropId,
+        effectiveDropModelType,
+        edge,
+      );
       if (shouldDeleteStashEntry) {
         yield* deleteRows(stashEntriesTable, [dropId]);
       }
@@ -128,7 +154,12 @@ export const appHandleDrop = action({
     const modelSlice = appTypeSlicesMap[model.type];
     if (!modelSlice) throw new Error(`Unknown model type: ${model.type}`);
 
-    yield* modelSlice.handleDrop(id, dropId, effectiveDropModelType, edge);
+    yield* modelSlice.handleDrop(
+      id,
+      effectiveDropId,
+      effectiveDropModelType,
+      edge,
+    );
     if (shouldDeleteStashEntry) {
       yield* deleteRows(stashEntriesTable, [dropId]);
     }
@@ -141,10 +172,7 @@ export const appDeleteModel = action({
     id: v.string(),
     modelType: possibleModelType,
   },
-  handler: function* appDeleteModel({
-    id,
-    modelType,
-  }): Generator<unknown, void, unknown> {
+  handler: function* appDeleteModel({ id, modelType }): ActionGenerator<void> {
     const model = yield* appById({
       id,
       modelType,
@@ -155,5 +183,45 @@ export const appDeleteModel = action({
     if (!slice) throw new Error(`Unknown model type: ${model.type}`);
 
     yield* slice.delete([id]);
+  },
+});
+
+const dropRef = v.object({ id: v.string(), modelType: possibleModelType });
+const containerModelTypes = new Set<AnyModelType>([
+  "project",
+  "projectSection",
+  "dailyList",
+  "stash",
+]);
+
+export const appHandleDropMany = action({
+  name: "appHandleDropMany",
+  args: {
+    id: v.string(),
+    modelType: possibleModelType,
+    drops: v.array(dropRef),
+    edge: v.union(v.literal("top"), v.literal("bottom")),
+  },
+  handler: function* appHandleDropMany({
+    id,
+    modelType,
+    drops,
+    edge,
+  }): ActionGenerator<void> {
+    // Item targets insert next to themselves; containers prepend or append.
+    // Pick the iteration order that keeps the drops in their given order.
+    const isContainer = containerModelTypes.has(modelType);
+    const ordered =
+      isContainer === (edge === "top") ? [...drops].reverse() : drops;
+
+    for (const drop of ordered) {
+      yield* appHandleDrop({
+        id,
+        modelType,
+        dropId: drop.id,
+        dropModelType: drop.modelType,
+        edge,
+      });
+    }
   },
 });

@@ -1,6 +1,13 @@
 import { expect, test } from "playwright/test";
 
-import { createSpace, openSpace, signupUser, uniqueE2EName } from "./helpers";
+import {
+  createSpace,
+  openDetailsPanel,
+  openSpace,
+  setDetailsLayout,
+  signupUser,
+  uniqueE2EName,
+} from "./helpers";
 
 const columnWithTitle = (page: import("playwright/test").Page, title: string) =>
   page.locator("[data-focus-column]").filter({
@@ -27,19 +34,21 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   await expect(
     page.getByRole("heading", { level: 1, name: "Habits" }),
   ).toBeVisible();
-  await expect(columnWithTitle(page, "HABITS")).toHaveCount(0);
+  await expect(columnWithTitle(page, "No routine")).toHaveCount(0);
 
-  // The empty board keeps routine creation on the standard vertical rail.
-  await page.getByRole("button", { name: "ROUTINES" }).click();
+  // The empty board offers one clear way to create the first routine.
+  await page.getByRole("button", { name: "Add routine", exact: true }).click();
   const routineDialog = page.getByRole("dialog", { name: "Routine name" });
   await routineDialog.getByRole("textbox").fill("Morning");
   await routineDialog.getByRole("button", { name: "Confirm" }).click();
 
-  const morningHeading = page.getByText("MORNING", { exact: true });
+  const morningHeading = page
+    .locator("[data-focus-column]")
+    .getByText("Morning", { exact: true });
   await expect(morningHeading).toBeVisible();
-  await expect(columnWithTitle(page, "HABITS")).toHaveCount(0);
+  await expect(columnWithTitle(page, "No routine")).toHaveCount(0);
   await morningHeading.hover();
-  await page.getByRole("button", { name: "Add habit to MORNING" }).click();
+  await page.getByRole("button", { name: "Add habit to Morning" }).click();
 
   const title = page.getByLabel("Edit habit title", { exact: true });
   await expect(title).toBeVisible();
@@ -56,7 +65,7 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   await page.getByRole("button", { name: "Add routine to the right" }).click();
   await routineDialog.getByRole("textbox").fill("Evening");
   await routineDialog.getByRole("button", { name: "Confirm" }).click();
-  const eveningColumn = columnWithTitle(page, "EVENING");
+  const eveningColumn = columnWithTitle(page, "Evening");
   await expect(eveningColumn).toBeVisible();
 
   // M uses the shared destination modal. One ArrowDown must advance exactly once;
@@ -67,27 +76,31 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   await expect(moveDialog).toBeVisible();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(columnWithTitle(page, "MORNING")).toContainText("Drink water");
+  await expect(columnWithTitle(page, "Morning")).toContainText("Drink water");
   await expect(card).toBeFocused();
 
-  // Unassigning materializes the optional HABITS column.
+  // Unassigning materializes the optional "No routine" column.
   await page.keyboard.press("KeyM");
   await expect(moveDialog).toBeVisible();
   await moveDialog.getByRole("button", { name: "Unassigned" }).click();
-  const unassignedColumn = columnWithTitle(page, "HABITS");
+  const unassignedColumn = columnWithTitle(page, "No routine");
   await expect(unassignedColumn).toContainText("Drink water");
 
   await page.waitForTimeout(500);
   await page.reload();
-  await expect(columnWithTitle(page, "HABITS")).toContainText("Drink water");
+  await expect(columnWithTitle(page, "No routine")).toContainText(
+    "Drink water",
+  );
 
   // V opens the shared Card Details panel; edits persist while the card moves.
+  // Next to the card the details hide the title, so use a layout that shows it.
+  await setDetailsLayout(page, "Center");
   const unassignedCard = habitCard(page, "Drink water");
   await unassignedCard.focus();
   await page.keyboard.press("KeyV");
-  const details = page.getByTestId("item-details-panel");
+  const details = openDetailsPanel(page);
   await expect(details).toBeVisible();
-  await expect(details).toContainText("Item Details");
+  await expect(details.getByRole("heading", { name: "Details" })).toBeVisible();
   const heatmap = details.getByLabel("Habit completion heatmap");
   await expect(heatmap).toBeVisible();
   await expect(
@@ -115,19 +128,21 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   await details.getByLabel("Habit target time").press("Enter");
   await details.getByLabel("Habit routine").selectOption({ label: "Evening" });
 
-  await expect(columnWithTitle(page, "HABITS")).toHaveCount(0);
+  await expect(columnWithTitle(page, "No routine")).toHaveCount(0);
   await expect(eveningColumn).toContainText("Drink water daily");
   await expect(eveningColumn).toContainText("08:30");
 
   const eveningCard = habitCard(page, "Drink water daily");
   await eveningCard.focus();
   await page.keyboard.press("KeyV");
-  await expect(details).toHaveAttribute("aria-hidden", "true");
+  await expect(details).toHaveCount(0);
 
   // A second habit must get its own empty heatmap, not the first habit's data.
-  const eveningHeading = page.getByText("EVENING", { exact: true });
+  const eveningHeading = page
+    .locator("[data-focus-column]")
+    .getByText("Evening", { exact: true });
   await eveningHeading.hover();
-  await page.getByRole("button", { name: "Add habit to EVENING" }).click();
+  await page.getByRole("button", { name: "Add habit to Evening" }).click();
   const secondTitle = page.getByLabel("Edit habit title", { exact: true });
   await secondTitle.fill("Read");
   await secondTitle.press("Enter");
@@ -142,7 +157,7 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   ).toHaveCount(0);
   await secondCard.focus();
   await page.keyboard.press("KeyV");
-  await expect(details).toHaveAttribute("aria-hidden", "true");
+  await expect(details).toHaveCount(0);
 
   await page.waitForTimeout(500);
   await page.reload();
@@ -152,18 +167,18 @@ test("uses the shared board, details, move, and DnD workflows for habits", async
   await expect(persistedCard.getByRole("checkbox")).toBeChecked();
 
   // Drag into an empty column, then reload to verify the persisted placement.
-  const morningColumn = columnWithTitle(page, "MORNING");
+  const morningColumn = columnWithTitle(page, "Morning");
   await persistedCard.dragTo(morningColumn);
   await expect(morningColumn).toContainText("Drink water daily");
   await page.waitForTimeout(500);
   await page.reload();
-  await expect(columnWithTitle(page, "MORNING")).toContainText(
+  await expect(columnWithTitle(page, "Morning")).toContainText(
     "Drink water daily",
   );
-  await expect(columnWithTitle(page, "HABITS")).toHaveCount(0);
+  await expect(columnWithTitle(page, "No routine")).toHaveCount(0);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
-    page.getByRole("button", { name: "MORNING actions" }),
+    page.getByRole("button", { name: "Morning actions" }),
   ).toBeVisible();
 });

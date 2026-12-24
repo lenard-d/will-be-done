@@ -15,6 +15,7 @@ import {
 } from "@will-be-done/slices/space";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
+  ColumnTitle,
   TasksColumn,
   TasksColumnAction,
 } from "@/components/TasksGrid/TasksGrid";
@@ -227,31 +228,29 @@ export function AllTasksColumnView({
       <TasksColumn
         isHidden={isHidden}
         onHideClick={() => setIsHidden((hidden) => !hidden)}
-        header={
-          <div className="whitespace-nowrap uppercase text-content text-xl font-bold">
-            {column.title}
-          </div>
-        }
+        header={<ColumnTitle>{column.title}</ColumnTitle>}
         columnModelId={column.id}
         columnModelType={column.type}
         panelWidth={isMobile ? "calc(100vw - 2rem)" : 400}
         canDrop={() => false}
         onAddClick={addTask}
         addButtonLabel="Add task"
+        pinnedActions={
+          <TaskOptionsMenu
+            viewKey="all-tasks"
+            activeFilterCount={countTaskFilters(filters)}
+            triggerClassName="size-11 sm:size-7 border-0 sm:border-0 text-content-tinted-2 hover:bg-surface-elevated hover:text-content [&>svg]:size-4"
+          >
+            <TaskFilterFields
+              filters={filters}
+              onChange={updateFilters}
+              onReset={() => void updateFilters(emptyTaskFilters)}
+              needsReset={!parsed.success}
+            />
+          </TaskOptionsMenu>
+        }
         actions={
           <>
-            <TaskOptionsMenu
-              viewKey="all-tasks"
-              activeFilterCount={countTaskFilters(filters)}
-              triggerClassName="mb-2 size-4 sm:size-4 self-center rotate-180 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:focus:opacity-100 sm:data-[state=open]:opacity-100 border-0 sm:border-0 [&>svg]:size-4"
-            >
-              <TaskFilterFields
-                filters={filters}
-                onChange={updateFilters}
-                onReset={() => void updateFilters(emptyTaskFilters)}
-                needsReset={!parsed.success}
-              />
-            </TaskOptionsMenu>
             <TasksColumnAction
               label="Add column to the right"
               onClick={() => onAddColumn(column.id)}
@@ -269,7 +268,7 @@ export function AllTasksColumnView({
                 )
               }
             >
-              <MoveLeftIcon className="rotate-180" />
+              <MoveLeftIcon />
             </TasksColumnAction>
             <TasksColumnAction
               label="Move column right"
@@ -282,7 +281,7 @@ export function AllTasksColumnView({
                 )
               }
             >
-              <MoveRightIcon className="rotate-180" />
+              <MoveRightIcon />
             </TasksColumnAction>
             <TasksColumnAction
               label="Delete column"
@@ -293,19 +292,18 @@ export function AllTasksColumnView({
                 )
               }
             >
-              <TrashIcon className="rotate-180" />
+              <TrashIcon />
             </TasksColumnAction>
             <TasksColumnAction
               label="Edit column name"
-              className="mb-6"
               onClick={() => void rename()}
             >
-              <PencilIcon className="rotate-180" />
+              <PencilIcon />
             </TasksColumnAction>
           </>
         }
       >
-        <div className="flex flex-col gap-4 w-full py-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-4">
+        <div className="flex flex-col gap-2 w-full py-3 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-4">
           {(error || !parsed.success) && (
             <p role="alert" className="text-sm text-notice">
               {error ??

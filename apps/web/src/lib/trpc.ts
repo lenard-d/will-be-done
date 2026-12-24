@@ -11,6 +11,7 @@ import {
 } from "@trpc/tanstack-react-query";
 import type { AppRouter } from "@will-be-done/api";
 import { authUtils } from "./auth";
+import { isDemoMode } from "./demoMode";
 import { queryClient } from "./query";
 
 // Create WebSocket URL with auth token
@@ -31,21 +32,34 @@ const wsClient = createWSClient({
   keepAlive: {
     enabled: true,
   },
+  // The demo never subscribes, so it must not try to reach a server.
+  lazy: { enabled: isDemoMode(), closeMs: 0 },
 });
+
+// Drops the current socket so the client reconnects with a fresh URL and
+// resends live subscriptions. The synthetic close event makes that happen at
+// once instead of after the close handshake, which can hang on iOS.
+export function reconnectWsClient(): void {
+  const ws = wsClient.connection?.ws;
+  if (!ws) return;
+  ws.dispatchEvent(new CloseEvent("close"));
+  // The client already reconnected; the real close must not do it again.
+  ws.addEventListener("close", (event) => event.stopImmediatePropagation(), {
+    capture: true,
+    once: true,
+  });
+  ws.close();
+}
 
 document.addEventListener("visibilitychange", () => {
   // Let's reconnect on visibility change,
   // Cause, for example, iOS safari connection may hang
   // https://github.com/trpc/trpc/issues/4078
-  if (document.visibilityState === "visible") {
-    wsClient?.connection?.ws?.dispatchEvent(new CloseEvent("close"));
-    wsClient?.connection?.ws?.close();
-  }
+  if (document.visibilityState === "visible") reconnectWsClient();
 });
 
-// Reset WebSocket client (e.g., on logout/login)
+// Closes the client on logout; the next subscription reopens it.
 export function resetWsClient(): void {
-  // Close and let it reconnect with new auth token
   void wsClient.close();
 }
 

@@ -18,11 +18,13 @@ import {
   type Project,
   projectSectionsByProjectId,
   type ProjectSection,
+  projectSectionDoneTasksCount,
   projectSectionItemsForDisplayChildren,
   projectSectionSiblings,
   updateProjectSection,
 } from "@will-be-done/slices/space";
 import {
+  ColumnTitle,
   TasksColumn,
   TasksColumnAction,
   TasksColumnGrid,
@@ -64,22 +66,24 @@ const ProjectTasksColumn = ({
   const [isHiddenClicked, setIsHiddenClicked] = useState(false);
   const handleHideClick = () => setIsHiddenClicked((v) => !v);
 
-  const [isShowMore, setIsShowMore] = useState(false);
-  if (revealSectionId === section.id && (isHiddenClicked || !isShowMore)) {
+  // Done tasks stay hidden until asked for; a revealed section shows them.
+  const [isDoneShown, setIsDoneShown] = useState(false);
+  if (revealSectionId === section.id && (isHiddenClicked || !isDoneShown)) {
     setIsHiddenClicked(false);
-    setIsShowMore(true);
+    setIsDoneShown(true);
   }
+  const { data: doneCount = 0 } = useAsyncSelector({
+    selector: projectSectionDoneTasksCount,
+    args: { projectSectionId: section.id },
+  });
   const { data: doneItemsForDisplay = [] } = useAsyncSelector({
     selector: doneProjectSectionItemsForDisplay,
-    args: {
-      projectSectionId: section.id,
-      limited: !isShowMore && sortMode === "manual",
-    },
+    args: { projectSectionId: section.id, limited: false },
+    enabled: isDoneShown,
   });
 
   const isHidden =
-    isHiddenClicked ||
-    (doneItemsForDisplay.length == 0 && itemsForDisplay.length == 0);
+    isHiddenClicked || (doneCount === 0 && itemsForDisplay.length === 0);
   const handleAddClick = () => {
     if (isHidden) {
       setIsHiddenClicked(false);
@@ -97,27 +101,22 @@ const ProjectTasksColumn = ({
     })();
   };
 
-  const finalDoneIds = useMemo(() => {
-    const sortedDone = sortTaskItems({
-      items: doneItemsForDisplay,
-      mode: sortMode,
-    });
-    if (isShowMore) {
-      return sortedDone;
-    }
-    return sortedDone.slice(0, 5);
-  }, [doneItemsForDisplay, isShowMore, sortMode]);
+  const finalDoneIds = useMemo(
+    () =>
+      isDoneShown
+        ? sortTaskItems({ items: doneItemsForDisplay, mode: sortMode })
+        : [],
+    [doneItemsForDisplay, isDoneShown, sortMode],
+  );
 
   return (
     <TasksColumn
       isHidden={isHidden}
       onHideClick={handleHideClick}
       header={
-        <>
-          <div className="uppercase text-content text-xl font-bold ">
-            {section.title}
-          </div>
-        </>
+        <ColumnTitle count={itemsForDisplay.length}>
+          {section.title}
+        </ColumnTitle>
       }
       columnModelId={section.id}
       columnModelType={section.type}
@@ -180,7 +179,7 @@ const ProjectTasksColumn = ({
               void dispatch(moveLeft({ projectSectionId: section.id }));
             }}
           >
-            <MoveLeftIcon className="rotate-180" />
+            <MoveLeftIcon />
           </TasksColumnAction>
           <TasksColumnAction
             label="Move column to the right"
@@ -188,7 +187,7 @@ const ProjectTasksColumn = ({
               void dispatch(moveRight({ projectSectionId: section.id }));
             }}
           >
-            <MoveRightIcon className="rotate-180" />
+            <MoveRightIcon />
           </TasksColumnAction>
           <TasksColumnAction
             label="Delete column"
@@ -201,10 +200,9 @@ const ProjectTasksColumn = ({
               void dispatch(deleteProjectSections({ ids: [section.id] }));
             }}
           >
-            <TrashIcon className="rotate-180" />
+            <TrashIcon />
           </TasksColumnAction>
           <TasksColumnAction
-            className="mb-6"
             label="Edit column name"
             onClick={() => {
               void (async () => {
@@ -225,12 +223,12 @@ const ProjectTasksColumn = ({
               })();
             }}
           >
-            <PencilIcon className="rotate-180" />
+            <PencilIcon />
           </TasksColumnAction>
         </>
       }
     >
-      <div className="flex flex-col gap-4 w-full py-4">
+      <div className="flex flex-col gap-2 w-full py-3">
         <SortedTaskList items={itemsForDisplay} mode={sortMode}>
           {(displayData) => {
             return (
@@ -249,6 +247,16 @@ const ProjectTasksColumn = ({
             );
           }}
         </SortedTaskList>
+        {doneCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setIsDoneShown((shown) => !shown)}
+            aria-expanded={isDoneShown}
+            className="min-h-8 cursor-pointer self-start rounded-md px-3 text-left text-[13px] text-content-tinted-2 transition-colors hover:text-content"
+          >
+            {isDoneShown ? "Hide done" : `Show ${doneCount} done`}
+          </button>
+        )}
         <SortedTaskList items={finalDoneIds} mode={sortMode}>
           {(displayData) => {
             return (
@@ -267,15 +275,6 @@ const ProjectTasksColumn = ({
             );
           }}
         </SortedTaskList>
-
-        {!isShowMore && doneItemsForDisplay.length > 5 && (
-          <button
-            onClick={() => setIsShowMore(true)}
-            className="cursor-pointer text-subheader text-sm"
-          >
-            Show More
-          </button>
-        )}
       </div>
     </TasksColumn>
   );

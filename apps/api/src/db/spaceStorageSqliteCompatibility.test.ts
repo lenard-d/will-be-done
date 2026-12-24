@@ -99,7 +99,7 @@ describe("space storage SQLite compatibility", () => {
       .query("PRAGMA table_info(tasks)")
       .all()
       .map((row) => String((row as { name: string }).name));
-    expect(columns).toContain("idx_byProjectSectionIdOrderStates_sort_key");
+    expect(columns).toContain("idx_byProjectSectionIdOrderStates_sort_key_v2");
     expect(columns).not.toContain("idx_byCategoryIdOrderStates_sort_key");
   });
 });

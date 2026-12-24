@@ -104,10 +104,18 @@ async function main() {
   spawnService("api", "bun", ["run", "src/start.ts"], {
     cwd: path.join(repoRoot, "apps", "api"),
     env: {
+      NODE_ENV: "development",
       PORT: apiPort,
+      WBD_DB_ENGINE: "sqlite",
       WBD_DB_PATH: e2eDbPath,
+      WBD_ATTACHMENTS_PATH: path.join(e2eDbPath, "attachments"),
       WBD_CF_CAPTCHA_ENABLED: "false",
       WBD_BACKUP_S3_ENABLED: "false",
+      // Every spec signs up its own user, faster than the limits allow.
+      WBD_RATE_LIMIT_ENABLED: "false",
+      WBD_GOOGLE_CLIENT_ID: "",
+      WBD_GOOGLE_CLIENT_SECRET: "",
+      WBD_EMAIL_RESEND_API_KEY: "",
     },
   });
 

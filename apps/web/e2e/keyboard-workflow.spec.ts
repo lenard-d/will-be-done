@@ -11,6 +11,7 @@ import {
   stashPanel,
   stashTaskItem,
   uniqueE2EName,
+  openDetailsPanel,
 } from "./helpers";
 
 test("supports a keyboard-only planning loop", async ({ page }) => {
@@ -51,6 +52,9 @@ test("supports a keyboard-only planning loop", async ({ page }) => {
   await expectFocused(projectTaskItem(page, firstTitle));
 
   await page.keyboard.press("Space");
+  // Done tasks hide behind "Show N done" in project columns.
+  await expect(projectTaskItem(page, firstTitle)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show 1 done" }).click();
   await expect(projectTaskItem(page, firstTitle)).toHaveAttribute(
     "data-ignore-drop",
     "true",
@@ -86,17 +90,11 @@ test("supports a keyboard-only planning loop", async ({ page }) => {
   await expect(stashPanel(page)).toHaveAttribute("aria-hidden", "false");
   await stashTaskItem(page, belowTitle).click();
   await page.keyboard.press("KeyV");
-  await expect(page.getByTestId("item-details-panel")).toHaveAttribute(
-    "aria-hidden",
-    "false",
-  );
+  await expect(openDetailsPanel(page)).toBeVisible();
 
   await page.keyboard.press("KeyZ");
   await expect(stashPanel(page)).toHaveAttribute("aria-hidden", "true");
-  await expect(page.getByTestId("item-details-panel")).toHaveAttribute(
-    "aria-hidden",
-    "true",
-  );
+  await expect(openDetailsPanel(page)).toHaveCount(0);
 });
 
 async function expectFocused(item: Locator) {

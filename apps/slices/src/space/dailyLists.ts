@@ -1,7 +1,14 @@
-import { deleteRows, insert, selectFrom, v } from "@will-be-done/hyperdb";
+import {
+  insert,
+  selectFrom,
+  v,
+  type SelectorGenerator,
+  type ActionGenerator,
+} from "@will-be-done/hyperdb";
+import { withoutUndo } from "@will-be-done/hyperdb/undo";
 import { action, selector } from "../builders";
 import { getDMY, orderPositionArg } from "./utils";
-import { appById } from "./app";
+import { appById, appCanDrop } from "./app";
 import {
   addToDailyList,
   dailyEntryChildrenIds,
@@ -11,7 +18,7 @@ import {
 } from "./dailyEntries";
 import { createProjectTask } from "./projects";
 import { deleteStashEntries } from "./stashEntries";
-import { taskById, taskByIdOrDefault } from "./tasks";
+import { taskByIdOrDefault } from "./tasks";
 import { registerModelSlice } from "./maps";
 import { genUUIDV5, genUUIDV5Many } from "../traits";
 import {
@@ -85,12 +92,59 @@ export const dailyListByDate = selector({
   },
 });
 
+export const dailyListsInDateRange = selector({
+  name: "dailyListsInDateRange",
+  args: {
+    from: v.string(),
+    to: v.string(),
+    cursorDate: v.union(v.string(), v.null()),
+    cursorId: v.union(v.string(), v.null()),
+    limit: v.number(),
+  },
+  handler: function* dailyListsInDateRange({
+    from,
+    to,
+    cursorDate,
+    cursorId,
+    limit,
+  }) {
+    if (cursorDate !== null && (cursorDate < from || cursorDate > to)) {
+      return [] as DailyList[];
+    }
+
+    const query = selectFrom(dailyListsTable, "byDateOrdered").order("asc");
+    if (cursorDate === null || cursorId === null) {
+      return (yield* query
+        .where((q) => q.gte("date", from).lte("date", to))
+        .limit(limit)) as DailyList[];
+    }
+
+    const remainingAtCursor = (yield* query
+      .where((q) => q.eq("date", cursorDate).gte("id", cursorId))
+      .limit(limit + 1)) as DailyList[];
+    const page =
+      remainingAtCursor[0]?.id === cursorId
+        ? remainingAtCursor.slice(1)
+        : remainingAtCursor.slice(0, limit);
+
+    if (page.length < limit) {
+      page.push(
+        ...((yield* selectFrom(dailyListsTable, "byDateOrdered")
+          .where((q) => q.gt("date", cursorDate).lte("date", to))
+          .order("asc")
+          .limit(limit - page.length)) as DailyList[]),
+      );
+    }
+    return page;
+  },
+});
+
 export const dailyListChildrenIds = selector({
   name: "dailyListChildrenIds",
   args: { dailyListId: v.string() },
   handler: function* dailyListChildrenIds({
     dailyListId,
-  }): Generator<unknown, string[], unknown> {
+  }): SelectorGenerator<string[]> {
     return yield* dailyEntryChildrenIds({ dailyListId });
   },
 });
@@ -100,7 +154,7 @@ export const dailyListDoneChildrenIds = selector({
   args: { dailyListId: v.string() },
   handler: function* dailyListDoneChildrenIds({
     dailyListId,
-  }): Generator<unknown, string[], unknown> {
+  }): SelectorGenerator<string[]> {
     return yield* doneDailyEntryChildrenIds({ dailyListId });
   },
 });
@@ -179,7 +233,7 @@ export const firstDailyListChild = selector({
   args: { dailyListId: v.string() },
   handler: function* firstDailyListChild({
     dailyListId,
-  }): Generator<unknown, Task | undefined, unknown> {
+  }): SelectorGenerator<Task | undefined> {
     return yield* firstDailyEntryChild({ dailyListId });
   },
 });
@@ -189,7 +243,7 @@ export const lastDailyListChild = selector({
   args: { dailyListId: v.string() },
   handler: function* lastDailyListChild({
     dailyListId,
-  }): Generator<unknown, Task | undefined, unknown> {
+  }): SelectorGenerator<Task | undefined> {
     return yield* lastDailyEntryChild({ dailyListId });
   },
 });
@@ -205,28 +259,13 @@ export const dailyListCanDrop = selector({
     _dailyListId,
     dropId,
     dropModelType,
-  }): Generator<unknown, boolean, unknown> {
-    const model = yield* appById({
-      id: dropId,
-      modelType: dropModelType,
+  }): SelectorGenerator<boolean> {
+    return yield* appCanDrop({
+      id: _dailyListId,
+      modelType: dailyListType,
+      dropId,
+      dropModelType,
     });
-    if (!model) return false;
-
-    if (isTask(model)) {
-      return model.state === "todo";
-    }
-
-    if (isDailyEntry(model)) {
-      const task = yield* taskById({ id: model.id });
-      return task !== undefined && task.state === "todo";
-    }
-
-    if (isStashEntry(model)) {
-      const task = yield* taskById({ id: model.id });
-      return task !== undefined && task.state === "todo";
-    }
-
-    return false;
   },
 });
 
@@ -273,7 +312,8 @@ export const createDailyListIfNotPresent = action({
       return existing;
     }
 
-    return yield* createDailyList({ dailyList: { date } });
+    // Views create lists just by showing a date; undo must not remove them.
+    return yield* withoutUndo(() => createDailyList({ dailyList: { date } }));
   },
 });
 
@@ -295,9 +335,9 @@ export const createManyDailyListsIfNotPresent = action({
 export const deleteDailyLists = action({
   name: "deleteDailyLists",
   args: { ids: v.array(v.string()) },
-  handler: function* deleteDailyLists({ ids }) {
-    yield* deleteRows(dailyListsTable, ids);
-  },
+  // DailyLists are deterministic date scaffolding. Keep the registered model
+  // delete command as a no-op so generic deletion cannot create tombstones.
+  handler: function* deleteDailyLists() {},
 });
 
 export const createTaskInList = action({
@@ -313,7 +353,7 @@ export const createTaskInList = action({
     projectId,
     listPosition,
     sectionPosition,
-  }): Generator<unknown, Task, unknown> {
+  }): ActionGenerator<Task> {
     const task = yield* createProjectTask({
       projectId,
       position: sectionPosition,
@@ -342,7 +382,7 @@ export const dailyListHandleDrop = action({
     dropId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const drop = yield* appById({
       id: dropId,
       modelType: dropModelType,
@@ -354,9 +394,9 @@ export const dailyListHandleDrop = action({
     if (isTask(drop)) {
       taskId = drop.id;
     } else if (isDailyEntry(drop)) {
-      taskId = drop.id; // entry.id is the same as task.id
+      taskId = drop.taskId;
     } else if (isStashEntry(drop)) {
-      taskId = drop.id;
+      taskId = drop.taskId;
       shouldDeleteStashEntry = true;
     } else {
       return;
@@ -369,7 +409,7 @@ export const dailyListHandleDrop = action({
     });
 
     if (shouldDeleteStashEntry) {
-      yield* deleteStashEntries({ ids: [taskId] });
+      yield* deleteStashEntries({ ids: [dropId] });
     }
   },
 });

@@ -35,7 +35,6 @@ import {
 import { MoveModal } from "@/components/MoveTaskModel/MoveModel";
 import { useGlobalListener } from "@/components/GlobalListener/hooks.tsx";
 import { isInputElement } from "../../utils/isInputElement";
-import { waitForLocalPersistence } from "@/store/waitForLocalPersistence";
 import { useDebouncedPersistedDraft } from "@/hooks/useDebouncedPersistedDraft";
 import {
   getDOMAdjacentStackedPlaceholder,
@@ -43,10 +42,9 @@ import {
   getDOMSiblings,
 } from "@/components/Focus/domNavigation.ts";
 import clsx from "clsx";
-import { CircleDashed, RotateCw } from "lucide-react";
+import { Calendar as CalendarIcon, CircleDashed, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  addToDailyList,
   AnyModelType,
   appById,
   appDeleteModel,
@@ -55,14 +53,15 @@ import {
   ListItem,
   listItemByIdOrDefault,
   type ListItemType,
-  createDailyListIfNotPresent,
   createItem,
   createTaskNextToListItem,
   createTaskNextToPlannedItem,
   createTaskTemplateFromTask,
   dailyListType,
   dailyEntryDateOfTask,
+  dailyEntryByTaskId,
   deleteTasks,
+  discardBlankTask,
   getDMY,
   isTask,
   isTaskTemplate,
@@ -78,6 +77,7 @@ import {
   removeFromDailyList,
   STASH_ID,
   stashEntryType,
+  stashEntryByTaskId,
   stashType,
   type Task,
   taskById,
@@ -87,6 +87,7 @@ import {
   toggleTaskState,
   updateTask,
   updateTemplate,
+  scheduleTask,
 } from "@will-be-done/slices/space";
 import {
   useAsyncDispatch,
@@ -110,9 +111,11 @@ import {
   useItemDetailsOpen,
 } from "@/components/ItemDetails/ItemDetailsStore.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory.ts";
+import { mobileMediaQuery } from "@/hooks/use-mobile.ts";
 import { useTaskSortContext } from "@/components/TaskSorting/TaskSortContext";
 import { reorderDailyEntry } from "@will-be-done/slices/space";
+import { titleMarkdown, titleText } from "@/lib/plainTitle";
+import { waitForLocalPersistence } from "@/store/waitForLocalPersistence";
 
 export const DropTaskIndicator = ({
   direction,
@@ -123,32 +126,32 @@ export const DropTaskIndicator = ({
     <div
       className={clsx(
         "absolute left-0 right-0 bottom-0 w-full bg-accent h-[2px] rounded-full",
-        direction == "top" && "top-[-9px]",
-        direction == "bottom" && "bottom-[-9px]",
+        direction == "top" && "top-[-5px]",
+        direction == "bottom" && "bottom-[-5px]",
       )}
     ></div>
   );
 };
 
 const getFocusKeyForColumnMoveTarget = (
-  taskId: string,
+  targetModelId: string,
   sourceModelType: ListItemType,
   targetColumnModelType: string,
   fallbackKey: ReturnType<typeof buildFocusKey>,
 ) => {
   if (targetColumnModelType === stashType) {
-    return buildFocusKey(taskId, stashEntryType);
+    return buildFocusKey(targetModelId, stashEntryType);
   }
 
   if (targetColumnModelType === dailyListType) {
-    return buildFocusKey(taskId, dailyEntryType);
+    return buildFocusKey(targetModelId, dailyEntryType);
   }
 
   if (
     targetColumnModelType === projectSectionType &&
     (sourceModelType === dailyEntryType || sourceModelType === stashEntryType)
   ) {
-    return buildFocusKey(taskId, taskType);
+    return buildFocusKey(targetModelId, taskType);
   }
 
   return fallbackKey;
@@ -166,7 +169,6 @@ export const PreloadedTaskComp = ({
   alwaysShowProject,
   newTaskParams,
   displayLastScheduleTime,
-  centerScheduleDate,
   isOnTimeline,
 }: {
   item: Item;
@@ -180,7 +182,6 @@ export const PreloadedTaskComp = ({
   alwaysShowProject?: boolean;
   newTaskParams?: Partial<Task>;
   displayLastScheduleTime?: boolean;
-  centerScheduleDate?: boolean;
   isOnTimeline?: boolean;
 }) => {
   const dispatch = useAsyncDispatch();
@@ -194,7 +195,7 @@ export const PreloadedTaskComp = ({
     startOfDay(date) > lastScheduleTime &&
     isTask(item) &&
     item.state === "todo";
-  const taskTitle = item.title;
+  const taskTitle = titleText(item.title);
 
   const [closestEdge, setClosestEdge] = useState<Edge | null>(null);
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
@@ -218,7 +219,6 @@ export const PreloadedTaskComp = ({
     (s) => !s.isFocusDisabled && s.editItemKey === focusableItemKey,
   );
   const select = useSelectAsync();
-  const { executeTaskCommand } = useTaskCommandHistory();
   const openProject = useOpenProject();
 
   const db = useDB();
@@ -234,15 +234,13 @@ export const PreloadedTaskComp = ({
           return;
         }
 
-        await executeTaskCommand([taskId], () =>
-          dispatch(
-            updateTask({
-              id: taskId,
-              task: {
-                title,
-              },
-            }),
-          ),
+        await dispatch(
+          updateTask({
+            id: taskId,
+            task: {
+              title: titleMarkdown(title),
+            },
+          }),
         );
         await waitForLocalPersistence(db);
         return;
@@ -262,14 +260,14 @@ export const PreloadedTaskComp = ({
           updateTemplate({
             id: taskId,
             template: {
-              title,
+              title: titleMarkdown(title),
             },
           }),
         );
         await waitForLocalPersistence(db);
       }
     },
-    [db, item, dispatch, executeTaskCommand, select, taskId],
+    [db, item, dispatch, select, taskId],
   );
 
   const {
@@ -289,9 +287,7 @@ export const PreloadedTaskComp = ({
       const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
       const taskState = item.state;
-      await executeTaskCommand([taskId], () =>
-        dispatch(toggleTaskState({ taskId })),
-      );
+      await dispatch(toggleTaskState({ taskId }));
 
       if (!isFocused) return;
 
@@ -329,27 +325,15 @@ export const PreloadedTaskComp = ({
         useFocusStore.getState().focusByKey(upKey!);
       }
     })();
-  }, [
-    dispatch,
-    executeTaskCommand,
-    focusableItemKey,
-    isFocused,
-    item,
-    select,
-    taskId,
-  ]);
+  }, [dispatch, focusableItemKey, isFocused, item, select, taskId]);
 
   const handleDelete = useCallback(() => {
     const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
     flushEditedTitle();
-    const deleteItem = () =>
-      dispatch(appDeleteModel({ id: listItem.id, modelType: listItem.type }));
-    if (isTask(item)) {
-      void executeTaskCommand([taskId], deleteItem);
-    } else {
-      void deleteItem();
-    }
+    void dispatch(
+      appDeleteModel({ id: listItem.id, modelType: listItem.type }),
+    );
 
     if (downKey) {
       useFocusStore.getState().focusByKey(downKey);
@@ -362,11 +346,8 @@ export const PreloadedTaskComp = ({
     listItem.id,
     listItem.type,
     dispatch,
-    executeTaskCommand,
     flushEditedTitle,
     focusableItemKey,
-    item,
-    taskId,
   ]);
 
   const handleMoveColumn = useCallback(
@@ -380,16 +361,10 @@ export const PreloadedTaskComp = ({
 
       if (!dropTarget) return;
 
-      const targetFocusKey = getFocusKeyForColumnMoveTarget(
-        listItem.id,
-        listItem.type,
-        dropTarget.targetColumnModel.type,
-        focusableItemKey,
-      );
       const { id, type } = parseColumnKey(dropTarget.targetKey);
 
-      const moveItem = () =>
-        dispatch(
+      void (async () => {
+        await dispatch(
           appHandleDrop({
             id: id,
             modelType: type as AnyModelType,
@@ -398,38 +373,54 @@ export const PreloadedTaskComp = ({
             edge: dropTarget.edge,
           }),
         );
-      if (isTask(item)) {
-        void executeTaskCommand([taskId], moveItem);
-      } else {
-        void moveItem();
-      }
 
-      setTimeout(() => {
-        if (targetFocusKey !== focusableItemKey) {
-          useFocusStore.getState().focusByKey(targetFocusKey);
-          return;
-        }
-
-        const el = document.querySelector<HTMLElement>(
-          `[data-focusable-key="${focusableItemKey}"]`,
-        );
-        if (el) {
-          el.focus();
-          el.scrollIntoView({
-            behavior: "smooth",
-            block: "center",
-            inline: "center",
+        let targetModelId = taskId;
+        if (dropTarget.targetColumnModel.type === stashType) {
+          const entry = await select({
+            selector: stashEntryByTaskId,
+            args: { taskId },
           });
+          if (entry) targetModelId = entry.id;
+        } else if (dropTarget.targetColumnModel.type === dailyListType) {
+          const entry = await select({
+            selector: dailyEntryByTaskId,
+            args: { taskId },
+          });
+          if (entry) targetModelId = entry.id;
         }
-      }, 0);
+        const targetFocusKey = getFocusKeyForColumnMoveTarget(
+          targetModelId,
+          listItem.type,
+          dropTarget.targetColumnModel.type,
+          focusableItemKey,
+        );
+
+        setTimeout(() => {
+          if (targetFocusKey !== focusableItemKey) {
+            useFocusStore.getState().focusByKey(targetFocusKey);
+            return;
+          }
+
+          const el = document.querySelector<HTMLElement>(
+            `[data-focusable-key="${focusableItemKey}"]`,
+          );
+          if (el) {
+            el.focus();
+            el.scrollIntoView({
+              behavior: "smooth",
+              block: "center",
+              inline: "center",
+            });
+          }
+        }, 0);
+      })();
     },
     [
       listItem.id,
       listItem.type,
       dispatch,
-      executeTaskCommand,
       focusableItemKey,
-      item,
+      select,
       taskId,
       taskSorting?.focusScope,
     ],
@@ -444,14 +435,12 @@ export const PreloadedTaskComp = ({
             ? taskSorting.previousTaskId
             : taskSorting.nextTaskId;
         if (targetTaskId) {
-          void executeTaskCommand([taskId], () =>
-            dispatch(
-              reorderDailyEntry({
-                taskId,
-                targetTaskId,
-                edge: direction === "up" ? "top" : "bottom",
-              }),
-            ),
+          void dispatch(
+            reorderDailyEntry({
+              taskId,
+              targetTaskId,
+              edge: direction === "up" ? "top" : "bottom",
+            }),
           );
         }
         return;
@@ -483,6 +472,10 @@ export const PreloadedTaskComp = ({
       if (!targetKey) return;
 
       const { id, type } = parseColumnKey(targetKey);
+      const targetColumnModelType = document
+        .querySelector(`[data-focusable-key="${targetKey}"]`)
+        ?.closest("[data-focus-column]")
+        ?.getAttribute("data-column-model-type");
       const edge: Edge = crossedBoundary
         ? direction === "up"
           ? "bottom"
@@ -491,8 +484,8 @@ export const PreloadedTaskComp = ({
           ? "top"
           : "bottom";
 
-      const moveItem = () =>
-        dispatch(
+      void (async () => {
+        await dispatch(
           appHandleDrop({
             id: id,
             modelType: type,
@@ -501,35 +494,56 @@ export const PreloadedTaskComp = ({
             edge: edge,
           }),
         );
-      if (isTask(item)) {
-        void executeTaskCommand([taskId], moveItem);
-      } else {
-        void moveItem();
-      }
 
-      setTimeout(() => {
-        const el = document.querySelector<HTMLElement>(
-          `[data-focusable-key="${focusableItemKey}"]`,
-        );
-        if (el) {
-          el.focus();
-          el.scrollIntoView({
-            behavior: "smooth",
-            block: "center",
-            inline: "center",
+        let targetModelId = taskId;
+        if (targetColumnModelType === stashType) {
+          const entry = await select({
+            selector: stashEntryByTaskId,
+            args: { taskId },
           });
+          if (entry) targetModelId = entry.id;
+        } else if (targetColumnModelType === dailyListType) {
+          const entry = await select({
+            selector: dailyEntryByTaskId,
+            args: { taskId },
+          });
+          if (entry) targetModelId = entry.id;
         }
-      }, 0);
+        const targetFocusKey = getFocusKeyForColumnMoveTarget(
+          targetModelId,
+          listItem.type,
+          targetColumnModelType ?? "",
+          focusableItemKey,
+        );
+
+        setTimeout(() => {
+          if (targetFocusKey !== focusableItemKey) {
+            useFocusStore.getState().focusByKey(targetFocusKey);
+            return;
+          }
+
+          const el = document.querySelector<HTMLElement>(
+            `[data-focusable-key="${focusableItemKey}"]`,
+          );
+          if (el) {
+            el.focus();
+            el.scrollIntoView({
+              behavior: "smooth",
+              block: "center",
+              inline: "center",
+            });
+          }
+        }, 0);
+      })();
     },
     [
       listItem.id,
       listItem.type,
       dispatch,
-      executeTaskCommand,
       focusableItemKey,
-      item,
-      taskSorting,
+      select,
       taskId,
+      taskSorting,
     ],
   );
 
@@ -615,27 +629,16 @@ export const PreloadedTaskComp = ({
   const handleScheduleToday = useCallback(() => {
     if (!isTask(item)) return;
 
-    void executeTaskCommand([taskId], async () => {
-      const dailyList = await dispatch(
-        createDailyListIfNotPresent({ date: getDMY(date) }),
-      );
-      await dispatch(
-        addToDailyList({
-          taskId,
-          dailyListId: dailyList.id,
-          position: "append",
-        }),
-      );
-    });
-  }, [item, date, dispatch, executeTaskCommand, taskId]);
+    void dispatch(
+      scheduleTask({ taskId, date: getDMY(date), position: "append" }),
+    );
+  }, [item, date, dispatch, taskId]);
 
   const handleResetSchedule = useCallback(() => {
     if (!isTask(item)) return;
 
-    void executeTaskCommand([taskId], () =>
-      dispatch(removeFromDailyList({ taskId })),
-    );
-  }, [item, dispatch, executeTaskCommand, taskId]);
+    void dispatch(removeFromDailyList({ taskId }));
+  }, [item, dispatch, taskId]);
 
   const handleStashTask = useCallback(() => {
     if (
@@ -648,16 +651,14 @@ export const PreloadedTaskComp = ({
 
     const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
-    void executeTaskCommand([taskId], () =>
-      dispatch(
-        appHandleDrop({
-          id: STASH_ID,
-          modelType: stashType,
-          dropId: listItem.id,
-          dropModelType: listItem.type,
-          edge: "top",
-        }),
-      ),
+    void dispatch(
+      appHandleDrop({
+        id: STASH_ID,
+        modelType: stashType,
+        dropId: listItem.id,
+        dropModelType: listItem.type,
+        edge: "top",
+      }),
     );
 
     if (downKey) {
@@ -667,15 +668,7 @@ export const PreloadedTaskComp = ({
     } else {
       useFocusStore.getState().resetFocus();
     }
-  }, [
-    item,
-    listItem.id,
-    listItem.type,
-    dispatch,
-    executeTaskCommand,
-    focusableItemKey,
-    taskId,
-  ]);
+  }, [item, listItem.id, listItem.type, dispatch, focusableItemKey]);
 
   const handleConvertToTemplate = useCallback(() => {
     if (!isTask(item) || item.templateId) return;
@@ -810,9 +803,7 @@ export const PreloadedTaskComp = ({
       if (e.code === "Digit1" && noModifiers) {
         return runShortcutAction(() => {
           if (isTask(item)) {
-            void executeTaskCommand([taskId], () =>
-              dispatch(updateTask({ id: taskId, task: { nature: "red" } })),
-            );
+            void dispatch(updateTask({ id: taskId, task: { nature: "red" } }));
           } else if (isTaskTemplate(item)) {
             void dispatch(
               updateTemplate({
@@ -827,8 +818,8 @@ export const PreloadedTaskComp = ({
       } else if (e.code === "Digit2" && noModifiers) {
         return runShortcutAction(() => {
           if (isTask(item)) {
-            void executeTaskCommand([taskId], () =>
-              dispatch(updateTask({ id: taskId, task: { nature: "green" } })),
+            void dispatch(
+              updateTask({ id: taskId, task: { nature: "green" } }),
             );
           } else if (isTaskTemplate(item)) {
             void dispatch(
@@ -844,8 +835,8 @@ export const PreloadedTaskComp = ({
       } else if (e.code === "Digit3" && noModifiers) {
         return runShortcutAction(() => {
           if (isTask(item)) {
-            void executeTaskCommand([taskId], () =>
-              dispatch(updateTask({ id: taskId, task: { nature: "unknown" } })),
+            void dispatch(
+              updateTask({ id: taskId, task: { nature: "unknown" } }),
             );
           } else if (isTaskTemplate(item)) {
             void dispatch(
@@ -862,9 +853,7 @@ export const PreloadedTaskComp = ({
         return runShortcutAction(() => {
           const [upKey, downKey] = getDOMSiblings(focusableItemKey);
 
-          void executeTaskCommand([taskId], () =>
-            dispatch(deleteTasks({ ids: [taskId] })),
-          );
+          void dispatch(deleteTasks({ ids: [taskId] }));
 
           if (downKey) {
             useFocusStore.getState().focusByKey(downKey);
@@ -933,7 +922,7 @@ export const PreloadedTaskComp = ({
         return runShortcutAction(
           () => {
             useItemDetailsOpen.getState().setOpen(true);
-            useItemDetailsEditRequest.getState().editDescription(listItem.id);
+            useItemDetailsEditRequest.getState().editDescription(taskId);
           },
           { skipActionsCloseAutoFocus: true },
         );
@@ -950,10 +939,9 @@ export const PreloadedTaskComp = ({
     },
     [
       item,
-      listItem.id,
+      taskId,
       listItem.type,
       dispatch,
-      executeTaskCommand,
       focusableItemKey,
       handleAddChecklistItem,
       handleAddSiblingTask,
@@ -971,7 +959,6 @@ export const PreloadedTaskComp = ({
       isActionsOpen,
       isDatePickerOpen,
       isFocused,
-      taskId,
     ],
   );
 
@@ -1025,9 +1012,7 @@ export const PreloadedTaskComp = ({
     setIsMoveModalOpen(false);
 
     if (isTask(item)) {
-      void executeTaskCommand([taskId], () =>
-        dispatch(moveTaskToProject({ taskId, projectId })),
-      );
+      void dispatch(moveTaskToProject({ taskId, projectId }));
     } else if (isTaskTemplate(item)) {
       void dispatch(
         moveTemplateToProject({ templateId: taskId, projectId: projectId }),
@@ -1064,6 +1049,7 @@ export const PreloadedTaskComp = ({
             taskSortCalendar: taskSorting.calendar,
             blockManualTaskSort: taskSorting.blockManual,
             taskSortFocusScope: taskSorting.focusScope,
+            taskSortTaskId: taskId,
           }
         : {}),
     };
@@ -1158,7 +1144,15 @@ export const PreloadedTaskComp = ({
         },
       }),
     );
-  }, [dispatch, select, listItem.id, listItem.type, section.id, taskSorting]);
+  }, [
+    dispatch,
+    select,
+    listItem.id,
+    listItem.type,
+    section.id,
+    taskId,
+    taskSorting,
+  ]);
 
   const focusTitleTextarea = useCallback(() => {
     const textarea = titleTextareaRef.current;
@@ -1201,6 +1195,22 @@ export const PreloadedTaskComp = ({
         textarea.value !== submittedTitle
       )
         return;
+
+      // Leaving a new task without a title removes it instead of keeping
+      // an untitled row. Tasks with notes or a checklist stay.
+      if (submittedTitle.trim() === "" && isTask(item)) {
+        const [upKey, downKey] = getDOMSiblings(focusableItemKey);
+        const wasDiscarded = await dispatch(discardBlankTask({ id: taskId }));
+        if (wasDiscarded) {
+          const focusStore = useFocusStore.getState();
+          focusStore.resetEdit();
+          if (downKey) focusStore.focusByKey(downKey);
+          else if (upKey) focusStore.focusByKey(upKey);
+          else focusStore.resetFocus();
+          return;
+        }
+      }
+
       useFocusStore.getState().resetEdit();
       textarea.blur();
       ref.current?.focus();
@@ -1269,6 +1279,8 @@ export const PreloadedTaskComp = ({
           isFocused,
           isDone: isTask(item) && item.state === "done",
           isOnTimeline,
+          nature:
+            isTask(item) || isTaskTemplate(item) ? item.nature : undefined,
         })}
         style={{}}
         onClick={() =>
@@ -1288,7 +1300,16 @@ export const PreloadedTaskComp = ({
         onPointerUpCapture={restoreItemDrag}
         onPointerCancelCapture={restoreItemDrag}
         onDoubleClick={() => {
-          useFocusStore.getState().editByKey(focusableItemKey);
+          // Desktop: a double-click on the card opens the details, and a
+          // double-click on the title edits it. Phones open details from
+          // the task toolbar, so a double-tap keeps editing the title.
+          if (window.matchMedia(mobileMediaQuery).matches) {
+            useFocusStore.getState().editByKey(focusableItemKey);
+            return;
+          }
+          // The double-click also selected a word; that selection is noise.
+          window.getSelection()?.removeAllRanges();
+          useItemDetailsOpen.getState().setOpen(true);
         }}
         ref={ref}
       >
@@ -1373,7 +1394,7 @@ export const PreloadedTaskComp = ({
             </div>
             <div
               className={clsx(
-                "flex items-start gap-1.5 rounded-t-lg px-2 pt-2 font-medium pr-6",
+                "flex items-start gap-2.5 rounded-t-lg px-3 pt-2.5 pr-7 leading-5",
               )}
             >
               {isTask(item) && (
@@ -1411,11 +1432,15 @@ export const PreloadedTaskComp = ({
               ) : (
                 <div
                   data-task-title
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    useFocusStore.getState().editByKey(focusableItemKey);
+                  }}
                   className={cn("min-h-5 cursor-default", {
                     "line-through": isTask(item) && item.state === "done",
                   })}
                 >
-                  {item.title}
+                  {taskTitle}
                 </div>
               )}
             </div>
@@ -1432,99 +1457,69 @@ export const PreloadedTaskComp = ({
             )}
           </div>
           <div
-            className={cn(
-              taskCardFooterClassName({
-                isDone: isTask(item) && item.state === "done",
-                nature:
-                  isTask(item) || isTaskTemplate(item)
-                    ? item.nature
-                    : undefined,
-              }),
-              centerScheduleDate && displayLastScheduleTime
-                ? "grid grid-cols-[1fr_auto_1fr] items-center gap-1"
-                : "flex items-center justify-between",
-            )}
+            className={taskCardFooterClassName({
+              isDone: isTask(item) && item.state === "done",
+            })}
           >
-            <div>{section.title}</div>
+            {/* Meta line: where the task lives, then when it is planned. */}
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-[26px]">
+              {(alwaysShowProject ||
+                displayedUnderProjectId !== project.id) && (
+                <>
+                  <button
+                    type="button"
+                    className="flex min-w-0 shrink cursor-pointer items-center gap-1 truncate rounded hover:text-content"
+                    onClick={handleOpenProject}
+                  >
+                    <span aria-hidden className="shrink-0">
+                      {project.icon || "🟡"}
+                    </span>
+                    <span className="truncate">{project.title}</span>
+                  </button>
+                  <span aria-hidden className="shrink-0 opacity-60">
+                    /
+                  </span>
+                </>
+              )}
+              <div className="min-w-0 truncate">{section.title}</div>
+            </div>
 
             {displayLastScheduleTime && isTask(item) && (
-              <div
-                className={cn(
-                  centerScheduleDate ? "flex justify-center" : undefined,
-                )}
-              >
-                <TaskDatePicker
-                  taskId={taskId}
-                  currentDate={lastScheduleTime}
-                  open={isDatePickerOpen}
-                  onOpenChange={setIsDatePickerOpen}
-                  onCloseAutoFocus={focusTaskOnOverlayCloseAutoFocus}
-                  trigger={
-                    <button
-                      type="button"
-                      className={cn(
-                        "flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer",
-                        "hover:bg-black/5 dark:hover:bg-white/5",
-                        shouldHighlightTime
-                          ? "text-amber-400"
-                          : "hover:text-content",
-                      )}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                      }}
-                    >
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 10 10"
-                        fill="none"
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="shrink-0"
-                      >
-                        <rect
-                          x="0.5"
-                          y="1.5"
-                          width="9"
-                          height="8"
-                          rx="1.5"
-                          stroke="currentColor"
-                        />
-                        <path
-                          d="M3 0.5V2.5M7 0.5V2.5"
-                          stroke="currentColor"
-                          strokeLinecap="round"
-                        />
-                        <path d="M0.5 4.5H9.5" stroke="currentColor" />
-                      </svg>
-                      <span>
-                        {lastScheduleTime
-                          ? format(
-                              lastScheduleTime,
-                              lastScheduleTime.getFullYear() ===
-                                new Date().getFullYear()
-                                ? "MMM d"
-                                : "MMM d, yyyy",
-                            )
-                          : "No date"}
-                      </span>
-                    </button>
-                  }
-                />
-              </div>
-            )}
-
-            {(alwaysShowProject || displayedUnderProjectId !== project.id) && (
-              <button
-                className={cn(
-                  "cursor-pointer",
-                  centerScheduleDate && displayLastScheduleTime
-                    ? "text-right justify-self-end"
-                    : "text-right",
-                )}
-                onClick={handleOpenProject}
-              >
-                {project.icon || "🟡"} {project.title}
-              </button>
+              <TaskDatePicker
+                taskId={taskId}
+                currentDate={lastScheduleTime}
+                open={isDatePickerOpen}
+                onOpenChange={setIsDatePickerOpen}
+                onCloseAutoFocus={focusTaskOnOverlayCloseAutoFocus}
+                trigger={
+                  <button
+                    type="button"
+                    className={cn(
+                      "-mr-1 flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 tabular-nums transition-colors",
+                      "hover:bg-white/5",
+                      shouldHighlightTime
+                        ? "text-notice"
+                        : "hover:text-content",
+                    )}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                    }}
+                  >
+                    <CalendarIcon className="size-3 shrink-0" aria-hidden />
+                    <span>
+                      {lastScheduleTime
+                        ? format(
+                            lastScheduleTime,
+                            lastScheduleTime.getFullYear() ===
+                              new Date().getFullYear()
+                              ? "MMM d"
+                              : "MMM d, yyyy",
+                          )
+                        : "No date"}
+                    </span>
+                  </button>
+                }
+              />
             )}
           </div>
         </>
@@ -1555,7 +1550,6 @@ export const TaskComp = ({
   alwaysShowProject,
   newTaskParams,
   displayLastScheduleTime,
-  centerScheduleDate,
 }: {
   taskId: string;
   listItemId: string;
@@ -1564,7 +1558,6 @@ export const TaskComp = ({
   alwaysShowProject?: boolean;
   newTaskParams?: Partial<Task>;
   displayLastScheduleTime?: boolean;
-  centerScheduleDate?: boolean;
 }) => {
   const { data: item } = useAsyncSelector({
     selector: projectSectionItemByIdOrDefault,
@@ -1602,7 +1595,6 @@ export const TaskComp = ({
       alwaysShowProject={alwaysShowProject}
       newTaskParams={newTaskParams}
       displayLastScheduleTime={displayLastScheduleTime}
-      centerScheduleDate={centerScheduleDate}
       hasCheclistItems={undefined}
     />
   );

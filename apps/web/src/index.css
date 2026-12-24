@@ -60,87 +60,93 @@
   --font-sans: InterVariable, sans-serif;
   --font-sans--font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 
-  /* Base surface - dark blue-black */
-  --color-surface: #0a0a0f;
-  --color-surface-elevated: rgba(255, 255, 255, 0.03);
+  /*
+   * Surface ladder (dark, neutral). Each step is a little lighter, so depth
+   * reads without borders: app < sidebar < row < raised (popover, dialog).
+   * Neutral grey with a very small cool hue keeps text crisp without the old
+   * blue cast. See REDESIGN.md.
+   */
+  --color-surface: oklch(16.5% 0.009 272);
+  --color-surface-sidebar: oklch(14.5% 0.009 272);
+  --color-surface-elevated: oklch(100% 0 none / 0.035);
+  --color-surface-raised: oklch(21% 0.01 272);
 
-  /* Ring/border colors */
-  --color-ring: oklch(0 0 0 / 0);
-  --color-ring-hover: oklch(0 0 0 / 0);
-  --color-ring-focus: oklch(62.3% 0.188 260 / 0.5);
+  /* Hairline borders. Visible enough to separate, quiet enough to recede. */
+  --color-ring: oklch(100% 0 none / 0.07);
+  --color-ring-hover: oklch(100% 0 none / 0.12);
+  --color-ring-focus: oklch(62% 0.17 260 / 0.6);
 
-  /* Panel colors - slight blue tint for active cards */
-  /* oklch(37.2% 0.045 257 / 0) */
-  --color-panel: oklch(37.2% 0.045 257 / 0.8);
-  --color-panel-tinted: oklch(27.9% 0.041 259 / 0.8);
-  --color-panel-tinted-opaque: oklch(27.9% 0.041 259);
-  --color-panel-hover: oklch(38% 0.045 257 / 0.8);
+  /* Task rows */
+  --color-panel: oklch(20.5% 0.01 272);
+  --color-panel-tinted: oklch(19% 0.01 272);
+  --color-panel-tinted-opaque: oklch(19% 0.01 272);
+  --color-panel-hover: oklch(23% 0.011 272);
 
-  /* Done state - neutral gray, clearly different */
-  --color-done-panel: oklch(27.4% 0.005 286 / 0.8);
-  --color-done-panel-tinted: oklch(21% 0.006 286 / 0.8);
-  --color-done-panel-selected: oklch(50% 0.006 286 / 1);
-  --color-done-content: var(--color-slate-400);
-  --color-done-ring: oklch(0 0 0 / 0);
+  /* Done state: flatter and dimmer than todo rows */
+  --color-done-panel: oklch(17.5% 0.009 272);
+  --color-done-panel-tinted: oklch(17.5% 0.009 272);
+  --color-done-panel-selected: oklch(55% 0.011 272 / 1);
+  --color-done-content: oklch(58% 0.014 272);
+  --color-done-ring: oklch(100% 0 none / 0.04);
 
-  /* Focused state */
-  --color-focused-panel: oklch(62.3% 0.188 260 / 0.15);
-  --color-focused-panel-selected: var(--color-blue-400);
-  --color-focused-panel-tinted: oklch(62.3% 0.188 260 / 0.1);
+  /* Focused (keyboard cursor) state: strong accent, never a faint grey */
+  --color-focused-panel: oklch(62% 0.17 260 / 0.14);
+  --color-focused-panel-selected: oklch(70% 0.14 258);
+  --color-focused-panel-tinted: oklch(62% 0.17 260 / 0.1);
 
   --color-panel-2: oklch(100% 0 none / 0.04);
 
-  /* Input colors */
-  --color-input: oklch(11% 0.006 286);
-  --color-input-checked: var(--color-blue-500);
+  /* Inputs */
+  --color-input: oklch(13% 0.009 272);
+  --color-input-checked: oklch(60% 0.17 260);
   --color-input-bg: oklch(90% 0 none / 1);
 
-  /* Text colors - brighter for better readability */
-  --color-primary: var(--color-white);
-  --color-accent: var(--color-blue-500);
-  --color-accent-hover: var(--color-blue-400);
-  --color-content: var(--color-slate-100);
-  --color-content-tinted: var(--color-slate-300);
-  --color-content-tinted-2: var(--color-slate-600);
-  --color-subheader: var(--color-slate-300);
-  --color-notice: var(--color-amber-400);
+  /* Text roles: primary, secondary, tertiary */
+  --color-primary: oklch(98% 0 none);
+  --color-accent: oklch(60% 0.17 260);
+  --color-accent-hover: oklch(66% 0.15 258);
+  --color-accent-text: oklch(74% 0.12 256);
+  --color-content: oklch(93% 0.009 272);
+  --color-content-tinted: oklch(72% 0.014 272);
+  --color-content-tinted-2: oklch(50% 0.014 272);
+  --color-subheader: oklch(72% 0.014 272);
+  --color-notice: oklch(80% 0.14 75);
 
-  /* Popover/calendar - semi-transparent with blur */
-  --color-popover: oklch(27.9% 0.037 260 / 0.05);
-  --color-popover-calendar: oklch(27.9% 0.037 260 / 0.05);
-  --color-task-dropdown: oklch(19% 0.034 260);
-  --color-calendar-header: var(--color-slate-200);
-  --color-calendar-weekday: var(--color-slate-400);
-  --color-calendar-day: var(--color-slate-300);
-  --color-calendar-border: oklch(100% 0 none / 0.1);
+  /* Popover and calendar: solid raised surface */
+  --color-popover: oklch(21% 0.01 272);
+  --color-popover-calendar: oklch(21% 0.01 272);
+  --color-task-dropdown: oklch(21% 0.01 272);
+  --color-calendar-header: oklch(93% 0.009 272);
+  --color-calendar-weekday: oklch(62% 0.014 272);
+  --color-calendar-day: oklch(80% 0.011 272);
+  --color-calendar-border: oklch(100% 0 none / 0.08);
 
-  /* Gradient orb colors (for background effects) */
-  --color-orb-blue: oklch(54.6% 0.215 263 / 0.08);
-  --color-orb-indigo: oklch(58.5% 0.204 277 / 0.06);
+  /* Kept for components that still reference them; no longer drawn */
+  --color-orb-blue: transparent;
+  --color-orb-indigo: transparent;
 
-  /* Task detail panel - orange */
-  --color-task-panel: oklch(26.6% 0.079 36.3);
-  --color-task-panel-ring: oklch(70.5% 0.213 41.2 / 0.3);
-  --color-task-panel-divider: oklch(70.5% 0.213 41.2 / 0.2);
-  --color-task-panel-hover: oklch(70.5% 0.213 41.2 / 0.15);
+  /* Item details panel: the same neutral ladder as the rest of the app */
+  --color-task-panel: oklch(15.5% 0.009 272);
+  --color-task-panel-ring: oklch(100% 0 none / 0.08);
+  --color-task-panel-divider: oklch(100% 0 none / 0.07);
+  --color-task-panel-hover: oklch(100% 0 none / 0.05);
 
   /* Dialog / modal */
-  --color-dialog-bg: oklch(13% 0.025 260);
-  --color-dialog-sidebar: oklch(10.5% 0.02 260);
-  --color-dialog-border: oklch(100% 0 none / 0.07);
-  --color-dialog-item-active: oklch(23% 0.055 250);
+  --color-dialog-bg: oklch(19% 0.01 272);
+  --color-dialog-sidebar: oklch(16.5% 0.009 272);
+  --color-dialog-border: oklch(100% 0 none / 0.08);
+  --color-dialog-item-active: oklch(100% 0 none / 0.07);
 
   /* General input/border */
-  --color-border: oklch(100% 0 none / 0.18);
+  --color-border: oklch(100% 0 none / 0.12);
 
-  /* Secondary content text — between content-tinted and content-tinted-2 */
-  --color-content-secondary: var(--color-slate-400);
+  --color-content-secondary: oklch(62% 0.014 272);
 
-  /* Task nature colors — subtle tinted backgrounds for footer */
-  --color-nature-red: oklch(28% 0.06 15 / 0.8);
-  --color-nature-red-content: oklch(65% 0.06 15);
-  --color-nature-green: oklch(28% 0.05 155 / 0.8);
-  --color-nature-green-content: oklch(65% 0.05 155);
+  /* Task nature: a thin bar on the row edge, plus muted text tints */
+  --color-nature-red: oklch(64% 0.17 22);
+  --color-nature-red-content: oklch(72% 0.1 22);
+  --color-nature-green: oklch(68% 0.14 155);
+  --color-nature-green-content: oklch(74% 0.09 155);
 
   /* Update toast — mirrors the desktop connect card design language
      (bg #0a0a0f, subtle white borders, blue-500 accent, soft glow) */
@@ -290,13 +296,13 @@
 }
 
 .dark {
-  --sidebar: #0a0a0f;
+  --sidebar: oklch(14.5% 0.009 272);
   --sidebar-foreground: hsl(210 40% 98%);
   --sidebar-primary: hsl(217 91% 60%);
   --sidebar-primary-foreground: hsl(0 0% 100%);
-  --sidebar-accent: rgba(255, 255, 255, 0.06);
+  --sidebar-accent: rgba(255, 255, 255, 0.05);
   --sidebar-accent-foreground: hsl(210 40% 98%);
-  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-border: rgba(255, 255, 255, 0.06);
   --sidebar-ring: hsl(217 91% 60%);
 }
 
@@ -346,4 +352,51 @@
   z-index: 9999;
   app-region: drag;
   pointer-events: none;
+}
+
+/*
+ * Base layer. One focus ring recipe for every control (ux-craft,
+ * keyboard-and-accessibility: two box-shadows, no transition). The 2px gap
+ * in the app background keeps the ring readable on any fill.
+ */
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-surface);
+  }
+
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-content);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    color: var(--color-primary);
+    background: oklch(60% 0.17 260 / 0.45);
+  }
+
+  :where(
+    button,
+    a,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    summary
+  ):focus-visible {
+    outline: none;
+    transition: none;
+    box-shadow:
+      0 0 0 2px var(--color-surface),
+      0 0 0 4px var(--color-accent);
+  }
+
+  /* Phones: 16px inputs so iOS does not zoom on focus (zoom stays enabled). */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: max(16px, 1rem);
+    }
+  }
 }

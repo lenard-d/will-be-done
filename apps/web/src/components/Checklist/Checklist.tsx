@@ -36,7 +36,7 @@ import {
   createItemAfter,
   deleteItems,
   toggleChecklistItemState,
-  updateChecklistItemContent,
+  updateItem as updateChecklistItem,
 } from "@will-be-done/slices/space";
 import { DndModelData, isModelDNDData } from "@/lib/dnd/models";
 import { createElementDragPreview } from "@/lib/dnd/dragPreview";
@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { buildFocusKey, useFocusStore } from "@/store/focusSlice";
 import { useDebouncedPersistedDraft } from "@/hooks/useDebouncedPersistedDraft";
 import { focusChecklistItem } from "./focus";
+import { titleMarkdown, titleText } from "@/lib/plainTitle";
 
 export function CheckboxComp({
   checked,
@@ -57,7 +58,7 @@ export function CheckboxComp({
   return (
     <Checkbox.Root
       defaultChecked
-      className="flex size-4 items-center justify-center rounded-sm bg-input-bg ring-1 ring-ring mt-0.5 transition-all hover:ring-ring-hover data-[checked]:bg-input-checked data-[checked]:ring-input-checked flex-shrink-0 cursor-pointer"
+      className="relative mt-0.5 flex size-4 flex-shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-transparent ring-[1.5px] ring-inset ring-content-tinted-2 transition-colors duration-75 after:absolute after:-inset-1.5 hover:ring-content-tinted data-[checked]:bg-input-checked data-[checked]:ring-input-checked"
       tabIndex={-1}
       checked={checked}
       onCheckedChange={onChange}
@@ -159,7 +160,10 @@ const ChecklistItemComp = ({
         }
 
         await dispatch(
-          updateChecklistItemContent({ id: item.id, content: content }),
+          updateChecklistItem({
+            id: item.id,
+            item: { content: titleMarkdown(content) },
+          }),
         );
       })();
     },
@@ -170,7 +174,7 @@ const ChecklistItemComp = ({
     setDraft: setContent,
     flush: flushContent,
   } = useDebouncedPersistedDraft({
-    value: item.content,
+    value: titleText(item.content),
     persist: persistContent,
   });
   const isTextareaVisible = editTrigger === "always" || isEditing;

@@ -151,7 +151,7 @@ describe("create a task in an All tasks column", () => {
       dailyIds: selectSync(db, {
         selector: dailyEntriesByDailyListId,
         args: { dailyListId: day.id },
-      }).map((entry) => entry.id),
+      }).map((entry) => entry.taskId),
     }).toEqual({
       sectionIds: [task.id, existing.id],
       dailyIds: [existing.id, task.id],

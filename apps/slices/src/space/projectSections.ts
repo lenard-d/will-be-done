@@ -1,9 +1,12 @@
+import { ensureInlineAttachmentLinks } from "./attachments";
 import {
   deleteRows,
   insert,
   selectFrom,
   upsert,
   v,
+  type SelectorGenerator,
+  type ActionGenerator,
 } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
 import {
@@ -13,7 +16,7 @@ import {
 } from "./utils";
 import { registerModelSlice } from "./maps";
 import { uuidv7 } from "uuidv7";
-import { appById } from "./app";
+import { appById, appCanDrop } from "./app";
 import { deleteItemsByIds } from "./items";
 import {
   firstProjectSectionItem,
@@ -24,10 +27,10 @@ import {
 import { projectById, projectByIdOrDefault } from "./projects";
 import { createTask, taskById, updateTask } from "./tasks";
 import { updateTemplate } from "./taskTemplates";
+import { updateNote } from "./notes";
 import { defaultProject } from "./projects";
-import { noop } from "@will-be-done/hyperdb";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
-import { genUUIDV5 } from "../traits";
+import { createdByField, genUUIDV5 } from "../traits";
 import {
   projectSectionType,
   projectSectionsTable,
@@ -38,8 +41,14 @@ import {
   Project,
   isTask,
   isTaskTemplate,
+  isNote,
   isDailyEntry,
+  isProjectSection,
   taskTemplatesTable,
+  notesTable,
+  Note,
+  noteType,
+  projectsTable,
 } from "./tables";
 
 export const defaultProjectSection: ProjectSection = {
@@ -118,7 +127,7 @@ export const projectOfProjectSection = selector({
   args: { projectSectionId: v.string() },
   handler: function* projectOfProjectSection({
     projectSectionId,
-  }): Generator<unknown, Project | undefined, unknown> {
+  }): SelectorGenerator<Project | undefined> {
     const section = yield* projectSectionById({ id: projectSectionId });
     if (!section) return undefined;
 
@@ -131,11 +140,44 @@ export const projectOfProjectSectionOrDefault = selector({
   args: { projectSectionId: v.string() },
   handler: function* projectOfProjectSectionOrDefault({
     projectSectionId,
-  }): Generator<unknown, Project, unknown> {
+  }): SelectorGenerator<Project> {
     const section = yield* projectSectionById({ id: projectSectionId });
     if (!section) return defaultProject;
 
     return yield* projectByIdOrDefault({ id: section.projectId });
+  },
+});
+
+export const projectsOfProjectSections = selector({
+  name: "projectsOfProjectSections",
+  args: { projectSectionIds: v.array(v.string()) },
+  handler: function* projectsOfProjectSections({
+    projectSectionIds,
+  }): SelectorGenerator<Record<string, Project>> {
+    if (projectSectionIds.length === 0) return {};
+    const sections = yield* selectFrom(projectSectionsTable, "byId").where(
+      (q) => projectSectionIds.map((id) => q.eq("id", id)),
+    );
+    const projectIds = [...new Set(sections.map((s) => s.projectId))];
+    const projects =
+      projectIds.length > 0
+        ? yield* selectFrom(projectsTable, "byId").where((q) =>
+            projectIds.map((id) => q.eq("id", id)),
+          )
+        : [];
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const projectIdBySection = new Map(
+      sections.map((s) => [s.id, s.projectId]),
+    );
+    return Object.fromEntries(
+      projectSectionIds.map((id) => {
+        const projectId = projectIdBySection.get(id);
+        return [
+          id,
+          (projectId && projectById.get(projectId)) || defaultProject,
+        ];
+      }),
+    );
   },
 });
 
@@ -169,7 +211,7 @@ export const updateProjectSection = action({
   handler: function* updateProjectSection({
     projectSectionId,
     section,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const sectionInState = yield* projectSectionById({ id: projectSectionId });
     if (!sectionInState) throw new Error("Section not found");
 
@@ -221,9 +263,7 @@ export const projectSectionSiblings = selector({
 export const moveLeft = action({
   name: "moveLeft",
   args: { projectSectionId: v.string() },
-  handler: function* moveLeft({
-    projectSectionId,
-  }): Generator<unknown, void, unknown> {
+  handler: function* moveLeft({ projectSectionId }): ActionGenerator<void> {
     const [up] = yield* projectSectionSiblings({ projectSectionId });
     const [up2] = up
       ? yield* projectSectionSiblings({ projectSectionId: up?.id })
@@ -246,9 +286,7 @@ export const moveLeft = action({
 export const moveRight = action({
   name: "moveRight",
   args: { projectSectionId: v.string() },
-  handler: function* moveRight({
-    projectSectionId,
-  }): Generator<unknown, void, unknown> {
+  handler: function* moveRight({ projectSectionId }): ActionGenerator<void> {
     const [_up, down] = yield* projectSectionSiblings({ projectSectionId });
     const [_up2, down2] = down
       ? yield* projectSectionSiblings({ projectSectionId: down?.id })
@@ -280,7 +318,7 @@ export const createProjectSection = action({
   handler: function* createProjectSection({
     sectionDraft,
     position,
-  }): Generator<unknown, ProjectSection, unknown> {
+  }): ActionGenerator<ProjectSection> {
     const orderToken = yield* generateOrderTokenPositioned(
       sectionDraft.projectId,
       {
@@ -299,6 +337,7 @@ export const createProjectSection = action({
       projectId: sectionDraft.projectId,
       orderToken: orderToken,
       createdAt: Date.now(),
+      ...(yield* createdByField()),
     };
 
     yield* insert(projectSectionsTable, [section]);
@@ -318,7 +357,7 @@ export const createTaskInSection = action({
     projectSectionId,
     position,
     taskAttrs,
-  }): Generator<unknown, Task, unknown> {
+  }): ActionGenerator<Task> {
     const orderToken = yield* generateOrderTokenPositioned(
       projectSectionId,
       {
@@ -340,12 +379,49 @@ export const createTaskInSection = action({
   },
 });
 
+export const createNoteInSection = action({
+  name: "createNoteInSection",
+  args: {
+    projectSectionId: v.string(),
+    position: orderPositionArg,
+    noteAttrs: v.optional(v.partial(notesTable.v())),
+  },
+  handler: function* createNoteInSection({
+    projectSectionId,
+    position,
+    noteAttrs,
+  }): ActionGenerator<Note> {
+    const orderToken = yield* generateOrderTokenPositioned(
+      projectSectionId,
+      {
+        firstChild: (projectSectionId) =>
+          firstProjectSectionItem({ projectSectionId }),
+        lastChild: (projectSectionId) =>
+          lastProjectSectionItem({ projectSectionId }),
+      },
+      normalizeOrderPosition(position),
+    );
+
+    const note: Note = {
+      type: noteType,
+      id: uuidv7(),
+      title: "",
+      createdAt: Date.now(),
+      ...(yield* createdByField()),
+      ...noteAttrs,
+      orderToken,
+      projectSectionId,
+    };
+    yield* insert(notesTable, [note]);
+    yield* ensureInlineAttachmentLinks(noteType, note.id, note);
+    return note;
+  },
+});
+
 export const deleteProjectSections = action({
   name: "deleteProjectSections",
   args: { ids: v.array(v.string()) },
-  handler: function* deleteProjectSections({
-    ids,
-  }): Generator<unknown, void, unknown> {
+  handler: function* deleteProjectSections({ ids }): ActionGenerator<void> {
     const idsToDelete: string[] = [];
 
     for (const projectSectionId of ids) {
@@ -370,7 +446,15 @@ export const deleteProjectSections = action({
         q.eq("projectSectionId", projectSectionId).eq("state", "done"),
       )).map((t) => t.id);
 
+      const noteIds = (yield* selectFrom(
+        notesTable,
+        "byProjectSectionIdOrder",
+      ).where((q) => q.eq("projectSectionId", projectSectionId))).map(
+        (n) => n.id,
+      );
+
       idsToDelete.push(...templatesIds);
+      idsToDelete.push(...noteIds);
       idsToDelete.push(...taskIds);
       idsToDelete.push(...doneTaskIds);
     }
@@ -396,12 +480,37 @@ export const projectSectionHandleDrop = action({
     dropId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const dropItem = yield* appById({
       id: dropId,
       modelType: dropModelType,
     });
     if (!dropItem) return;
+
+    if (isProjectSection(dropItem)) {
+      const target = yield* projectSectionById({ id: projectSectionId });
+      if (!target || target.projectId !== dropItem.projectId) return;
+
+      const [before, after] = yield* projectSectionSiblings({
+        projectSectionId,
+      });
+      yield* updateProjectSection({
+        projectSectionId: dropItem.id,
+        section: {
+          orderToken:
+            edge === "top"
+              ? generateJitteredKeyBetween(
+                  before?.orderToken || null,
+                  target.orderToken,
+                )
+              : generateJitteredKeyBetween(
+                  target.orderToken,
+                  after?.orderToken || null,
+                ),
+        },
+      });
+      return;
+    }
 
     const childrenIds = yield* projectSectionItemIds({
       projectSectionId: projectSectionId,
@@ -437,9 +546,17 @@ export const projectSectionHandleDrop = action({
           orderToken,
         },
       });
+    } else if (isNote(dropItem)) {
+      yield* updateNote({
+        id: dropItem.id,
+        note: {
+          projectSectionId: projectSectionId,
+          orderToken,
+        },
+      });
     } else if (isDailyEntry(dropItem)) {
       // When dropping a entry onto a section, move the underlying task
-      const task = yield* taskById({ id: dropItem.id });
+      const task = yield* taskById({ id: dropItem.taskId });
       if (task) {
         yield* updateTask({
           id: task.id,
@@ -465,25 +582,16 @@ export const projectSectionCanDrop = selector({
     _projectSectionId,
     dropId,
     dropModelType,
-  }): Generator<unknown, boolean, unknown> {
-    yield* noop();
+  }): SelectorGenerator<boolean> {
+    // App drops unwrap stash entries before calling the item handler.
+    if (dropModelType === "stashEntry") return false;
 
-    const dropItem = yield* appById({
-      id: dropId,
-      modelType: dropModelType,
+    return yield* appCanDrop({
+      id: _projectSectionId,
+      modelType: projectSectionType,
+      dropId,
+      dropModelType,
     });
-    if (!dropItem) return false;
-
-    if (isTask(dropItem) || isTaskTemplate(dropItem)) {
-      return true;
-    }
-
-    if (isDailyEntry(dropItem)) {
-      const task = yield* taskById({ id: dropItem.id });
-      return task !== undefined && task.state === "todo";
-    }
-
-    return false;
   },
 });
 

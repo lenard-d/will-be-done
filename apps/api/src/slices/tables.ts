@@ -3,25 +3,49 @@ import { defineTable, type ExtractSchema, v } from "@will-be-done/hyperdb";
 export const usersTable = defineTable("users", {
   id: v.string(),
   email: v.string(),
-  password: v.string(),
+  password: v.optional(v.string()),
+  normalizedEmail: v.optional(v.string()),
+  googleSubject: v.optional(v.string()),
+  googleEmail: v.optional(v.string()),
   createdAt: v.string(),
   updatedAt: v.string(),
+  emailVerifiedAt: v.optional(v.string()),
 })
   .index("byIds", ["id"])
-  .index("byEmail", ["email"]);
+  .index("byEmail", ["email"])
+  .index("byNormalizedEmail", ["normalizedEmail"])
+  .index("byGoogleSubject", ["googleSubject"]);
 export type User = ExtractSchema<typeof usersTable>;
 
 export const tokensTable = defineTable("tokens", {
   id: v.string(),
   userId: v.string(),
   createdAt: v.string(),
+  lastUsedAt: v.optional(v.string()),
+  lastUsedIp: v.optional(v.string()),
+  lastUsedUserAgent: v.optional(v.string()),
+  // Set on an AI assistant's token; its MCP writes record the agent.
+  agentId: v.optional(v.string()),
 }).index("byUserId", ["userId"]);
 export type Token = ExtractSchema<typeof tokensTable>;
+
+// An AI assistant the user connected. Deleting one revokes its tokens but keeps
+// the row, so what it created stays named.
+export const agentsTable = defineTable("agents", {
+  id: v.string(),
+  userId: v.string(),
+  name: v.string(),
+  createdAt: v.string(),
+  deletedAt: v.optional(v.string()),
+}).index("byUserId", ["userId"]);
+export type Agent = ExtractSchema<typeof agentsTable>;
 
 export const dbsTable = defineTable("dbs", {
   id: v.string(),
   type: v.union(v.literal("user"), v.literal("space")),
   userId: v.string(),
+  // Set when a space is deleted; the row stays so no one can register it again.
+  deletedAt: v.optional(v.number()),
 }).index("byIdTypes", ["id", "type"]);
 export type Db = ExtractSchema<typeof dbsTable>;
 
@@ -56,7 +80,6 @@ export const backupStateTable = defineTable("backup_state", {
   durationMs: nullableNumber(),
   error: nullableString(),
 })
-  .index("byTier", ["tier"])
   .index("byScheduledAt", ["scheduledAt"])
   .index("byTierScheduledAt", ["tier", "scheduledAt"]);
 export type BackupState = ExtractSchema<typeof backupStateTable>;

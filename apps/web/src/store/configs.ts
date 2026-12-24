@@ -1,97 +1,171 @@
 import { changesTable, syncStateTable } from "@will-be-done/slices/common";
 import {
-  allTasks,
   allTasksColumnsTable,
+  attachmentsTable,
+  habitCompletionsTable,
+  habitsTable,
+  routinesTable,
   checklistItemsTable,
+  itemAttachmentsTable,
   createInboxIfNotExists,
   dailyListsTable,
   generateTasksFromTemplates,
-  habitCompletionsTable,
-  habitsTable,
   installProjectTaskStatsHooks,
   loadSpaceBackup,
   migrateProjectSectionTaskStats,
   migrateScheduledTodoTasks,
+  migrateDailyTaskCounts,
+  migratePresetBackgroundFiles,
   projectSectionsTable,
   projectSectionTaskStatsTable,
   projectsTable,
+  projectFoldersTable,
+  notesTable,
+  purgeExpiredTrash,
   registeredSpaceSyncableTableNameMap,
   registeredSpaceSyncableTables,
   scheduledTodoTasksTable,
-  routinesTable,
+  dailyTaskCountsTable,
+  searchIndexTables,
+  searchQueueTable,
   spaceMigrationsTable,
   stashEntriesTable,
   dailyEntriesTable,
+  taskTemplatesTable,
   tasksTable,
+  trashedTasksTable,
 } from "@will-be-done/slices/space";
-import { asyncDispatch, selectAsync } from "@will-be-done/hyperdb";
 import {
   registeredUserSyncableTableNameMap,
   registeredUserSyncableTables,
+  spacesTable,
 } from "@will-be-done/slices/user";
-import type { SyncConfig } from "./syncTypes";
-import { generateDemoBackup } from "@/lib/demoData";
-import { execAsync } from "@will-be-done/hyperdb";
-import { SubscribableDB } from "@will-be-done/hyperdb";
+import type { SpaceAccess, SyncConfig } from "./syncTypes";
+import {
+  demoGeneration,
+  generateDemoBackup,
+  isDemoStale,
+  markDemoGenerated,
+} from "@/lib/demoData";
+import { Clock, Effect } from "effect";
+import {
+  clientSyncDownloadChunksTable,
+  clientSyncDownloadSessionsTable,
+  clientSyncUploadChunksTable,
+  clientSyncUploadSessionsTable,
+  clientSyncV4Tables,
+} from "./syncV4Tables";
+import { Database } from "./database";
+import { scheduleMaintenance } from "./maintenance";
+import { installUndo } from "./undo";
+import { installReadOnlyGuard, isSpaceReadOnly } from "./spaceAccess";
 
-const demoDbId = "e89b6c8f-1d6c-4bf4-9d27-478339773fc9";
+// Background upkeep is not the user's edit, so it stays out of undo history.
+// A viewer's copy is kept up to date by the members who can edit it.
+const runSpaceMaintenance = (dbId: string) =>
+  Effect.gen(function* () {
+    if (isSpaceReadOnly(dbId)) return;
+    const database = yield* Database;
+    const now = yield* Clock.currentTimeMillis;
+    yield* database.dispatchWithoutUndo([
+      generateTasksFromTemplates({ toDate: now }),
+      purgeExpiredTrash({ now }),
+    ]);
+  });
+
+const installSpaceHooks = (dbId: string) =>
+  Effect.gen(function* () {
+    const database = yield* Database;
+    installProjectTaskStatsHooks(database.hyperDB);
+    installReadOnlyGuard(database.hyperDB, dbId, registeredSpaceSyncableTables);
+    // Upstream also queues and indexes items for its search page. These views
+    // search loaded tasks directly, so the client skips that index work.
+    yield* database.preload([
+      { table: projectFoldersTable, scanIndex: "byIds" },
+    ]);
+  });
+
+export const demoDbId = "e89b6c8f-1d6c-4bf4-9d27-478339773fc9";
 export const spaceDbType = "space";
 
-export const spaceDBConfig = (dbId: string) => {
+// Rows read per lock hold while the preload runs behind the first page.
+const pageSize = 500;
+
+// Sync reads its transfer tables inside transactions, and a storage read there
+// holds the write lock that user actions wait on. Preloaded, the chunks a
+// session stages are read back from memory. They are deleted once applied or
+// sent, so only an interrupted transfer's chunks load at startup.
+const syncTransferPreloads = [
+  { table: clientSyncUploadSessionsTable, scanIndex: "byCreatedAtId" },
+  { table: clientSyncUploadChunksTable, scanIndex: "byUploadSequence" },
+  { table: clientSyncDownloadSessionsTable, scanIndex: "byCreatedAtId" },
+  { table: clientSyncDownloadChunksTable, scanIndex: "byDownloadSequence" },
+] as const;
+
+// Mindmap and comments tables stay out; they load on demand when a mindmap or
+// an item's comments are opened.
+const spacePreloadedTables = [
+  { table: tasksTable, scanIndex: "byIds", pageSize },
+  { table: taskTemplatesTable, scanIndex: "byIds", pageSize },
+  { table: notesTable, scanIndex: "byIds", pageSize },
+  { table: trashedTasksTable, scanIndex: "byIds", pageSize },
+  { table: dailyListsTable, scanIndex: "byIds", pageSize },
+  { table: dailyEntriesTable, scanIndex: "byIds", pageSize },
+  { table: projectsTable, scanIndex: "byIds", pageSize },
+  { table: projectFoldersTable, scanIndex: "byIds", pageSize },
+  { table: projectSectionsTable, scanIndex: "byIds", pageSize },
+  { table: stashEntriesTable, scanIndex: "byIds", pageSize },
+  { table: projectSectionTaskStatsTable, scanIndex: "byIds", pageSize },
+  { table: scheduledTodoTasksTable, scanIndex: "byIds", pageSize },
+  { table: dailyTaskCountsTable, scanIndex: "byIds", pageSize },
+  { table: checklistItemsTable, scanIndex: "byIds", pageSize },
+  { table: itemAttachmentsTable, scanIndex: "byIds", pageSize },
+  { table: attachmentsTable, scanIndex: "byIds", pageSize },
+  { table: allTasksColumnsTable, scanIndex: "byIds", pageSize },
+  { table: habitsTable, scanIndex: "byIds", pageSize },
+  { table: routinesTable, scanIndex: "byIds", pageSize },
+  { table: habitCompletionsTable, scanIndex: "byIds", pageSize },
+  ...syncTransferPreloads,
+] as const;
+
+export const spaceDBConfig = (dbId: string, access?: SpaceAccess) => {
   return {
     dbId,
     dbType: spaceDbType,
+    ...(access ? { access } : {}),
     persistDBTables: [
       ...registeredSpaceSyncableTables,
       projectSectionTaskStatsTable,
       scheduledTodoTasksTable,
+      dailyTaskCountsTable,
+      ...searchIndexTables,
+      searchQueueTable,
       spaceMigrationsTable,
       changesTable,
       syncStateTable,
+      ...clientSyncV4Tables,
     ],
+    uncachedTables: searchIndexTables,
     syncableDBTables: registeredSpaceSyncableTables,
     tableNameMap: registeredSpaceSyncableTableNameMap,
-    beforeInit: (db: SubscribableDB) => {
-      installProjectTaskStatsHooks(db);
-    },
-    afterInit: async (db: SubscribableDB) => {
-      await asyncDispatch(db, createInboxIfNotExists({}));
-
-      await execAsync(
-        db.preloadTables([
-          { table: changesTable, scanIndex: "byEntityIdAndTableName" },
-          { table: tasksTable, scanIndex: "byIds" },
-          { table: allTasksColumnsTable, scanIndex: "byIds" },
-          { table: dailyListsTable, scanIndex: "byIds" },
-          { table: dailyEntriesTable, scanIndex: "byIds" },
-          { table: projectsTable, scanIndex: "byIds" },
-          { table: projectSectionsTable, scanIndex: "byIds" },
-          { table: stashEntriesTable, scanIndex: "byIds" },
-          { table: projectSectionTaskStatsTable, scanIndex: "byIds" },
-          { table: scheduledTodoTasksTable, scanIndex: "byIds" },
-          { table: checklistItemsTable, scanIndex: "byIds" },
-          { table: habitsTable, scanIndex: "byIds" },
-          { table: routinesTable, scanIndex: "byIds" },
-          { table: habitCompletionsTable, scanIndex: "byIds" },
-        ]),
-      );
-      await asyncDispatch(db, migrateProjectSectionTaskStats({}));
-      await asyncDispatch(db, migrateScheduledTodoTasks({}));
-
-      // To make load faster
-      setTimeout(() => {
-        void asyncDispatch(
-          db,
-          generateTasksFromTemplates({ toDate: Date.now() }),
-        );
-      }, 2000);
-      setInterval(() => {
-        void asyncDispatch(
-          db,
-          generateTasksFromTemplates({ toDate: Date.now() }),
-        );
-      }, 60 * 1000);
-    },
+    beforeInit: installSpaceHooks(dbId),
+    deferredPreload: spacePreloadedTables,
+    changesInStorage: true,
+    afterInit: Effect.gen(function* () {
+      const database = yield* Database;
+      // A viewer receives the inbox its owner created.
+      if (!isSpaceReadOnly(dbId))
+        yield* database.dispatch(createInboxIfNotExists({}));
+      yield* database.dispatch(migrateProjectSectionTaskStats({}));
+      yield* database.dispatch(migrateScheduledTodoTasks({}));
+      yield* database.dispatch(migrateDailyTaskCounts({}));
+      // The server migrates a viewer's copy.
+      if (!isSpaceReadOnly(dbId))
+        yield* database.dispatch(migratePresetBackgroundFiles({}));
+      installUndo(database.hyperDB);
+      // Delayed so the first maintenance run does not slow down loading.
+      yield* scheduleMaintenance(runSpaceMaintenance(dbId), "2 seconds");
+    }),
   } satisfies SyncConfig;
 };
 
@@ -99,54 +173,28 @@ export const demoSpaceDBConfig = () => {
   return {
     ...spaceDBConfig(demoDbId),
     disableSync: true,
-    beforeInit: (db: SubscribableDB) => {
-      installProjectTaskStatsHooks(db);
-    },
-    afterInit: async (db: SubscribableDB) => {
-      await asyncDispatch(db, createInboxIfNotExists({}));
-      const tasks = await selectAsync(db, {
-        selector: allTasks,
+    beforeInit: installSpaceHooks(demoDbId),
+    afterInit: Effect.gen(function* () {
+      const database = yield* Database;
+      yield* database.dispatch(createInboxIfNotExists({}));
+      const generation = yield* database.select({
+        selector: demoGeneration,
         args: {},
       });
-
-      if (tasks.length === 0) {
-        await asyncDispatch(
-          db,
+      const now = yield* Clock.currentTimeMillis;
+      if (isDemoStale(generation?.appliedAt, now)) {
+        yield* database.dispatch(
           loadSpaceBackup({ backup: generateDemoBackup() }),
         );
+        yield* database.dispatch(markDemoGenerated({ at: now }));
       }
-
-      await execAsync(
-        db.preloadTables([
-          { table: allTasksColumnsTable, scanIndex: "byIds" },
-          { table: projectsTable, scanIndex: "byIds" },
-          { table: projectSectionsTable, scanIndex: "byIds" },
-          { table: dailyEntriesTable, scanIndex: "byIds" },
-          { table: stashEntriesTable, scanIndex: "byIds" },
-          { table: projectSectionTaskStatsTable, scanIndex: "byIds" },
-          { table: scheduledTodoTasksTable, scanIndex: "byIds" },
-          { table: habitsTable, scanIndex: "byIds" },
-          { table: routinesTable, scanIndex: "byIds" },
-          { table: habitCompletionsTable, scanIndex: "byIds" },
-        ]),
-      );
-      await asyncDispatch(db, migrateProjectSectionTaskStats({}));
-      await asyncDispatch(db, migrateScheduledTodoTasks({}));
-
-      // To make load faster
-      setTimeout(() => {
-        void asyncDispatch(
-          db,
-          generateTasksFromTemplates({ toDate: Date.now() }),
-        );
-      });
-      setInterval(() => {
-        void asyncDispatch(
-          db,
-          generateTasksFromTemplates({ toDate: Date.now() }),
-        );
-      }, 60 * 1000);
-    },
+      yield* database.dispatch(migrateProjectSectionTaskStats({}));
+      yield* database.dispatch(migrateScheduledTodoTasks({}));
+      yield* database.dispatch(migrateDailyTaskCounts({}));
+      yield* database.dispatch(migratePresetBackgroundFiles({}));
+      installUndo(database.hyperDB);
+      yield* scheduleMaintenance(runSpaceMaintenance(demoDbId), 0);
+    }),
   } satisfies SyncConfig;
 };
 
@@ -158,9 +206,16 @@ export const userDBConfig = (dbId: string) => {
       ...registeredUserSyncableTables,
       changesTable,
       syncStateTable,
+      ...clientSyncV4Tables,
     ],
     syncableDBTables: registeredUserSyncableTables,
     tableNameMap: registeredUserSyncableTableNameMap,
-    afterInit: () => {},
+    afterInit: Effect.gen(function* () {
+      yield* (yield* Database).preload([
+        { table: changesTable, scanIndex: "byUpdatedAtId" },
+        { table: spacesTable, scanIndex: "byIds" },
+        ...syncTransferPreloads,
+      ]);
+    }),
   } satisfies SyncConfig;
 };

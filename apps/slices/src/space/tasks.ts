@@ -6,29 +6,52 @@ import {
   selectFrom,
   upsert,
   v,
+  type ActionGenerator,
 } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
-import { changesTable } from "../common";
+import { changeId, changesTable } from "../common";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
 import { uuidv7 } from "uuidv7";
-import { isEqual } from "es-toolkit";
-import { appById, appDeleteModel } from "./app";
+import { appById, appCanDrop, appDeleteModel } from "./app";
 import {
+  hasChecklistItems,
   checklistItemCanDropOnParent,
   checklistItemHandleDropOnParent,
   copyItems,
   deleteForParents,
 } from "./checklistItems";
-import { deleteDailyEntries } from "./dailyEntries";
+import {
+  dailyEntriesByTaskIds,
+  deleteDailyEntriesByTaskIds,
+} from "./dailyEntries";
+import {
+  deleteStashEntriesByTaskIds,
+  stashEntriesByTaskIds,
+} from "./stashEntries";
 import { firstProjectSectionChild } from "./projectSections";
+import { detachMindmapNodesOfItems, mindmapNodesByTaskIds } from "./mindmaps";
 import { projectSectionItemSiblings } from "./projectSectionItems";
 import { updateTemplate } from "./taskTemplates";
+import { updateNote } from "./notes";
 import { registerModelSlice } from "./maps";
+import { assertValidTaskDuration } from "./utils";
+import { syncItemRichText } from "./richTextItems";
+import { createdByField, keepCreatedBy } from "../traits";
+import {
+  deleteItemAttachmentLinks,
+  ensureInlineAttachmentLinks,
+  moveItemAttachments,
+  withAutoCoverAttachment,
+} from "./attachments";
+import { deleteItemComments, moveItemComments } from "./comments";
 import {
   taskType,
   checklistItemsTable,
   dailyEntriesTable,
-  stashEntriesTable,
+  trashedTasksTable,
+  trashedTaskType,
+  TrashedTaskRow,
+  TrashSnapshot,
   tasksTable,
   taskTemplatesTable,
   possibleModelType,
@@ -36,6 +59,7 @@ import {
   isTask,
   isDailyEntry,
   isTaskTemplate,
+  isNote,
 } from "./tables";
 
 export const defaultTask: Task = {
@@ -83,14 +107,14 @@ export const preloadEntities = selector({
   handler: function* preloadEntities({ ids, tableName, preloadDailyEntries }) {
     if (ids.length === 0) return;
 
-    yield* selectFrom(changesTable, "byEntityIdAndTableName").where((q) =>
-      or(...ids.map((id) => q.eq("entityId", id).eq("tableName", tableName))),
+    yield* selectFrom(changesTable, "byId").where((q) =>
+      or(...ids.map((id) => q.eq("id", changeId(tableName, id)))),
     );
 
     if (!preloadDailyEntries) return;
 
-    yield* selectFrom(dailyEntriesTable, "byId").where((q) =>
-      or(...ids.map((id) => q.eq("id", id))),
+    yield* selectFrom(dailyEntriesTable, "byTaskId").where((q) =>
+      or(...ids.map((id) => q.eq("taskId", id))),
     );
   },
 });
@@ -127,134 +151,41 @@ export const allTasks = selector({
   },
 });
 
-const taskUndoSnapshotSchema = v.object({
-  tasks: v.array(tasksTable.v()),
-  checklistItems: v.array(checklistItemsTable.v()),
-  dailyEntries: v.array(dailyEntriesTable.v()),
-  stashEntries: v.array(stashEntriesTable.v()),
-});
-
-export const taskUndoSnapshot = selector({
-  name: "taskUndoSnapshot",
+export const tasksByIds = selector({
+  name: "tasksByIds",
   args: { ids: v.array(v.string()) },
-  handler: function* taskUndoSnapshot({ ids }) {
-    if (ids.length === 0) {
-      return {
-        tasks: [],
-        checklistItems: [],
-        dailyEntries: [],
-        stashEntries: [],
-      };
-    }
+  handler: function* tasksByIds({ ids }) {
+    if (ids.length === 0) return [];
 
-    const tasks = yield* selectFrom(tasksTable, "byId").where((q) =>
+    return (yield* selectFrom(tasksTable, "byId").where((q) =>
       ids.map((id) => q.eq("id", id)),
-    );
-    const checklistItems = yield* selectFrom(
-      checklistItemsTable,
-      "byParentOrder",
-    ).where((q) =>
-      ids.map((id) => q.eq("parentType", taskType).eq("parentId", id)),
-    );
-    const dailyEntries = yield* selectFrom(dailyEntriesTable, "byId").where(
-      (q) => ids.map((id) => q.eq("id", id)),
-    );
-    const stashEntries = yield* selectFrom(stashEntriesTable, "byId").where(
-      (q) => ids.map((id) => q.eq("id", id)),
-    );
-
-    return { tasks, checklistItems, dailyEntries, stashEntries };
+    )) as Task[];
   },
 });
 
-export const undoTaskCommand = action({
-  name: "undoTaskCommand",
+export const tasksPageByCreatedAt = selector({
+  name: "tasksPageByCreatedAt",
   args: {
-    before: taskUndoSnapshotSchema,
-    after: taskUndoSnapshotSchema,
+    cursorCreatedAt: v.union(v.number(), v.null()),
+    cursorId: v.union(v.string(), v.null()),
+    limit: v.number(),
   },
-  handler: function* undoTaskCommand({ before, after }) {
-    const beforeTasks = new Map(before.tasks.map((task) => [task.id, task]));
-    const afterTasks = new Map(after.tasks.map((task) => [task.id, task]));
-    const taskIds = new Set([...beforeTasks.keys(), ...afterTasks.keys()]);
-
-    for (const id of taskIds) {
-      const previous = beforeTasks.get(id);
-      const changed = afterTasks.get(id);
-      const current = yield* taskById({ id });
-
-      if (!changed) {
-        if (previous && !current) yield* upsert(tasksTable, [previous]);
-        continue;
-      }
-
-      if (!previous) {
-        if (isEqual(current, changed)) yield* deleteRows(tasksTable, [id]);
-        continue;
-      }
-
-      if (!current) continue;
-
-      yield* upsert(tasksTable, [
-        {
-          ...current,
-          title:
-            current.title === changed.title ? previous.title : current.title,
-          content:
-            current.content === changed.content
-              ? previous.content
-              : current.content,
-          state:
-            current.state === changed.state ? previous.state : current.state,
-          projectSectionId:
-            current.projectSectionId === changed.projectSectionId
-              ? previous.projectSectionId
-              : current.projectSectionId,
-          orderToken:
-            current.orderToken === changed.orderToken
-              ? previous.orderToken
-              : current.orderToken,
-          lastToggledAt:
-            current.lastToggledAt === changed.lastToggledAt
-              ? previous.lastToggledAt
-              : current.lastToggledAt,
-          nature:
-            current.nature === changed.nature
-              ? previous.nature
-              : current.nature,
-          templateId:
-            current.templateId === changed.templateId
-              ? previous.templateId
-              : current.templateId,
-          templateDate:
-            current.templateDate === changed.templateDate
-              ? previous.templateDate
-              : current.templateDate,
-        },
-      ]);
+  handler: function* tasksPageByCreatedAt({
+    cursorCreatedAt,
+    cursorId,
+    limit,
+  }) {
+    const query = selectFrom(tasksTable, "byCreatedAtId").order("desc");
+    if (cursorCreatedAt === null || cursorId === null) {
+      return (yield* query.limit(limit)) as Task[];
     }
 
-    for (const tableSnapshots of [
-      [dailyEntriesTable, before.dailyEntries, after.dailyEntries],
-      [stashEntriesTable, before.stashEntries, after.stashEntries],
-      [checklistItemsTable, before.checklistItems, after.checklistItems],
-    ] as const) {
-      const [table, previousRows, changedRows] = tableSnapshots;
-      const previousById = new Map(previousRows.map((row) => [row.id, row]));
-      const changedById = new Map(changedRows.map((row) => [row.id, row]));
-      const rowIds = new Set([...previousById.keys(), ...changedById.keys()]);
-
-      for (const id of rowIds) {
-        const current = yield* selectFrom(table, "byId")
-          .where((q) => q.eq("id", id))
-          .first();
-        if (!isEqual(current, changedById.get(id))) continue;
-
-        const previous = previousById.get(id);
-        if (previous) yield* upsert(table, [previous]);
-        else yield* deleteRows(table, [id]);
-      }
-    }
+    return (yield* query
+      .where((q) => [
+        q.lt("createdAt", cursorCreatedAt),
+        q.eq("createdAt", cursorCreatedAt).lt("id", cursorId),
+      ])
+      .limit(limit)) as Task[];
   },
 });
 
@@ -282,13 +213,84 @@ export const projectSectionTasksByState = selector({
 export const deleteTasks = action({
   name: "deleteTasks",
   args: { ids: v.array(v.string()) },
-  handler: function* deleteTasks({ ids }): Generator<unknown, void, unknown> {
+  handler: function* deleteTasks({ ids }): ActionGenerator<void> {
     yield* deleteForParents({
       parentIds: ids,
       parentType: taskType,
     });
     yield* deleteRows(tasksTable, ids);
-    yield* deleteDailyEntries({ ids });
+    yield* deleteDailyEntriesByTaskIds({ taskIds: ids });
+    yield* deleteStashEntriesByTaskIds({ taskIds: ids });
+    yield* detachMindmapNodesOfItems({ ids });
+  },
+});
+
+/**
+ * Removes a task that holds nothing: no title, no notes and no checklist.
+ * The UI calls it when the user leaves a new task without typing, so
+ * "Add task" followed by Escape does not leave an untitled row behind.
+ * Returns true when the task was deleted.
+ */
+export const discardBlankTask = action({
+  name: "discardBlankTask",
+  args: { id: v.string() },
+  handler: function* discardBlankTask({ id }): ActionGenerator<boolean> {
+    const task = yield* taskById({ id });
+    if (!task) return false;
+    if (task.title.trim() !== "" || (task.content ?? "").trim() !== "") {
+      return false;
+    }
+    if (yield* hasChecklistItems({ parentType: taskType, parentId: id })) {
+      return false;
+    }
+
+    yield* deleteTasks({ ids: [id] });
+    return true;
+  },
+});
+
+export const trashTasks = action({
+  name: "trashTasks",
+  args: { ids: v.array(v.string()) },
+  handler: function* trashTasks({ ids }): ActionGenerator<void> {
+    const tasks = yield* tasksByIds({ ids });
+    if (tasks.length === 0) return;
+
+    const taskIds = tasks.map((task) => task.id);
+    const checklistItems = yield* selectFrom(
+      checklistItemsTable,
+      "byParentOrder",
+    ).where((q) =>
+      taskIds.map((id) => q.eq("parentType", taskType).eq("parentId", id)),
+    );
+    const dailyEntries = new Map(
+      (yield* dailyEntriesByTaskIds({ taskIds })).map((e) => [e.taskId, e]),
+    );
+    const stashEntries = new Map(
+      (yield* stashEntriesByTaskIds({ taskIds })).map((e) => [e.taskId, e]),
+    );
+    const mindmapNodes = yield* mindmapNodesByTaskIds({ taskIds });
+    const trashedAt = Date.now();
+
+    const trashed = tasks.map(
+      (task): TrashedTaskRow => ({
+        type: trashedTaskType,
+        id: task.id,
+        trashedAt,
+        snapshot: JSON.stringify({
+          task,
+          checklistItems: checklistItems.filter(
+            (item) => item.parentId === task.id,
+          ),
+          dailyEntry: dailyEntries.get(task.id) ?? null,
+          stashEntry: stashEntries.get(task.id) ?? null,
+          mindmapNodes: mindmapNodes.filter((node) => node.taskId === task.id),
+        } satisfies TrashSnapshot),
+      }),
+    );
+
+    yield* deleteTasks({ ids: taskIds });
+    yield* insert(trashedTasksTable, trashed);
   },
 });
 
@@ -301,8 +303,14 @@ export const updateTask = action({
   handler: function* updateTask({ id, task }) {
     const taskInState = yield* taskById({ id });
     if (!taskInState) throw new Error("Task not found");
+    assertValidTaskDuration(task.durationMinutes);
 
-    yield* upsert(tasksTable, [{ ...taskInState, ...task }]);
+    const next = yield* withAutoCoverAttachment(
+      syncItemRichText(taskInState, { ...taskInState, ...task }),
+      taskInState,
+    );
+    yield* upsert(tasksTable, [next]);
+    yield* ensureInlineAttachmentLinks(taskType, id, next, taskInState);
   },
 });
 
@@ -317,7 +325,7 @@ export const createTask = action({
   handler: function* createTask({ task }) {
     const id = task.id || uuidv7();
 
-    const newTask: Task = {
+    const newTask: Task = yield* withAutoCoverAttachment({
       type: taskType,
       id,
       title: "",
@@ -326,11 +334,13 @@ export const createTask = action({
       createdAt: Date.now(),
       templateId: null,
       templateDate: null,
+      ...(yield* createdByField()),
       ...task,
       nature: task.nature ?? "unknown",
-    };
+    });
 
     yield* insert(tasksTable, [newTask]);
+    yield* ensureInlineAttachmentLinks(taskType, id, newTask);
 
     return newTask;
   },
@@ -344,40 +354,15 @@ export const taskCanDrop = selector({
     dropModelType: possibleModelType,
   },
   handler: function* taskCanDrop({ taskId, dropId, dropModelType }) {
-    const model = yield* appById({
-      id: dropId,
-      modelType: dropModelType,
+    // App drops unwrap stash entries before calling the item handler.
+    if (dropModelType === "stashEntry") return false;
+
+    return yield* appCanDrop({
+      id: taskId,
+      modelType: taskType,
+      dropId,
+      dropModelType,
     });
-    if (!model) return false;
-
-    const task = yield* taskById({ id: taskId });
-    if (!task) return false;
-
-    if (task.state === "done") {
-      return false;
-    }
-
-    if (isTask(model) && model.state === "done") {
-      return false;
-    }
-
-    if (isDailyEntry(model)) {
-      const droppedTask = yield* taskById({ id: model.id });
-      return droppedTask !== undefined && droppedTask.state === "todo";
-    }
-
-    if (
-      yield* checklistItemCanDropOnParent({
-        parentId: taskId,
-        parentType: taskType,
-        dropId,
-        dropModelType,
-      })
-    ) {
-      return true;
-    }
-
-    return isTask(model) || isTaskTemplate(model);
   },
 });
 
@@ -394,7 +379,7 @@ export const taskHandleDrop = action({
     dropId,
     dropModelType,
     edge,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     if (
       !(yield* taskCanDrop({
         taskId,
@@ -445,9 +430,17 @@ export const taskHandleDrop = action({
           orderToken: orderToken,
         },
       });
+    } else if (isNote(dropItem)) {
+      yield* updateNote({
+        id: dropItem.id,
+        note: {
+          projectSectionId: task.projectSectionId,
+          orderToken: orderToken,
+        },
+      });
     } else if (isDailyEntry(dropItem)) {
       // When dropping a entry onto a task, move the underlying task
-      const droppedTask = yield* taskById({ id: dropItem.id });
+      const droppedTask = yield* taskById({ id: dropItem.taskId });
       if (droppedTask) {
         yield* updateTask({
           id: droppedTask.id,
@@ -488,7 +481,7 @@ export const moveTaskToProject = action({
   handler: function* moveTaskToProject({
     taskId,
     projectId,
-  }): Generator<unknown, void, unknown> {
+  }): ActionGenerator<void> {
     const task = yield* taskById({ id: taskId });
     if (!task) throw new Error("Task not found");
 
@@ -523,15 +516,26 @@ export const toggleTaskState = action({
 
 export const createTaskFromTemplate = action({
   name: "createTaskFromTemplate",
-  args: { taskTemplate: taskTemplatesTable.v() },
-  handler: function* createTaskFromTemplate({ taskTemplate }) {
-    const newId = uuidv7();
+  args: { taskTemplate: taskTemplatesTable.v(), id: v.optional(v.string()) },
+  handler: function* createTaskFromTemplate({
+    taskTemplate,
+    id: newId = uuidv7(),
+  }) {
+    if (newId === taskTemplate.id) throw new Error("Conversion needs a new ID");
     yield* copyItems({
       fromParentId: taskTemplate.id,
       fromParentType: "template",
       toParentId: newId,
       toParentType: taskType,
     });
+    yield* moveItemAttachments(
+      { parentType: "template", parentId: taskTemplate.id },
+      { parentType: taskType, parentId: newId },
+    );
+    yield* moveItemComments(
+      { parentType: "template", parentId: taskTemplate.id },
+      { parentType: taskType, parentId: newId },
+    );
     yield* appDeleteModel({
       id: taskTemplate.id,
       modelType: taskTemplate.type,
@@ -547,9 +551,18 @@ export const createTaskFromTemplate = action({
       lastToggledAt: Date.now(),
       nature: taskTemplate.nature ?? "unknown",
       createdAt: taskTemplate.createdAt,
-      content: taskTemplate.content,
+      ...keepCreatedBy(taskTemplate),
+      ...(taskTemplate.content === undefined
+        ? {}
+        : { content: taskTemplate.content }),
       templateId: null,
       templateDate: null,
+      ...(taskTemplate.durationMinutes == null
+        ? {}
+        : { durationMinutes: taskTemplate.durationMinutes }),
+      ...(taskTemplate.coverAttachmentId === undefined
+        ? {}
+        : { coverAttachmentId: taskTemplate.coverAttachmentId }),
     };
     yield* insert(tasksTable, [newTask]);
 
@@ -561,22 +574,17 @@ export const deleteTasksByIds = action({
   name: "deleteTasksByIds",
   args: { ids: v.array(v.string()) },
   handler: function* deleteTasksByIds({ ids }) {
+    // Nothing goes to the trash here, so their links go too.
+    yield* deleteItemAttachmentLinks(taskType, ids);
+    yield* deleteItemComments(taskType, ids);
     yield* deleteTasks({ ids });
-  },
-});
-
-export const deleteTaskById = action({
-  name: "deleteTaskById",
-  args: { id: v.string() },
-  handler: function* deleteTaskById({ id }) {
-    yield* deleteTasks({ ids: [id] });
   },
 });
 
 // Local slice object for registerModelSlice (not exported)
 const tasksSlice = {
   byId: taskById,
-  delete: deleteTasks,
+  delete: trashTasks,
   canDrop: taskCanDrop,
   handleDrop: taskHandleDrop,
 };

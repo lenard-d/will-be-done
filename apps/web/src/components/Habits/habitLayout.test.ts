@@ -45,9 +45,9 @@ describe("buildRoutineColumns", () => {
     );
 
     expect(columns.map((column) => column.title)).toEqual([
-      "MORNING",
-      "EVENING",
-      "HABITS",
+      "Morning",
+      "Evening",
+      "No routine",
     ]);
     expect(columns[0]!.habits.map((item) => item.title)).toEqual([
       "Meditate",
@@ -56,16 +56,16 @@ describe("buildRoutineColumns", () => {
     expect(columns[2]!.habits.map((item) => item.title)).toEqual(["Water"]);
   });
 
-  it("does not render an empty HABITS column when every habit is assigned", () => {
+  it("does not render an empty 'No routine' column when every habit is assigned", () => {
     const columns = buildRoutineColumns(
       [routine({ id: "morning", title: "Morning" })],
       [habit({ title: "Water", routineId: "morning" })],
     );
 
-    expect(columns.map((column) => column.title)).toEqual(["MORNING"]);
+    expect(columns.map((column) => column.title)).toEqual(["Morning"]);
   });
 
-  it("renders HABITS for dangling and archived routine references", () => {
+  it("renders 'No routine' for dangling and archived routine references", () => {
     const columns = buildRoutineColumns(
       [
         routine({ id: "active", title: "Active" }),
@@ -77,7 +77,10 @@ describe("buildRoutineColumns", () => {
       ],
     );
 
-    expect(columns.map((column) => column.title)).toEqual(["ACTIVE", "HABITS"]);
+    expect(columns.map((column) => column.title)).toEqual([
+      "Active",
+      "No routine",
+    ]);
     expect(columns[1]!.habits.map((item) => item.title)).toEqual([
       "Dangling",
       "Archived routine",

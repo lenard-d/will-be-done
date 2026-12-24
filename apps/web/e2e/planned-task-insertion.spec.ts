@@ -46,7 +46,7 @@ test("All tasks inherits the planned day above and below the selected task", asy
   page,
 }) => {
   const spaceUrl = await setupScheduledTask(page);
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   const rows = page.locator(
     '[data-task-sort-view="all-tasks"] [data-focusable-key^="task^^"]',
   );
@@ -109,7 +109,7 @@ test("project Planned day insertion keeps its saved day after changing views", a
   });
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Edit task title")).toHaveCount(0);
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Unscheduled", exact: true }),
   ).toHaveCount(0);
@@ -128,7 +128,7 @@ test("unscheduled and empty project insertion do not acquire a date", async ({
   await openSpace(page, spaceName);
   await page.getByRole("link", { name: /^Inbox/ }).click();
   await createProjectTask(page, "Unscheduled anchor");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   const rows = page.locator(
     '[data-task-sort-view="all-tasks"] [data-focusable-key^="task^^"]',
   );
@@ -164,7 +164,7 @@ test("alphabetical project insertion stays in place until Enter and does not inh
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Edit task title")).toHaveCount(0);
   await expect(rows).toHaveText([/Alpha sibling/, /Selected October task/]);
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Unscheduled", exact: true }),
   ).toBeVisible();

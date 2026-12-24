@@ -36,7 +36,7 @@ export async function signupUser(
     page.getByRole("heading", { name: "Create your account" }),
   ).toBeVisible();
 
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Confirm password").fill(password);
   await page.getByRole("button", { name: /create account/i }).click();
@@ -59,7 +59,7 @@ export async function signInUser(
     page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
 
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: /^sign in$/i }).click();
 
@@ -93,6 +93,8 @@ export async function openSpace(page: Page, spaceName: string) {
     .click();
 
   await expect(page).toHaveURL(/\/spaces\/[^/]+\/dates\/\d{4}-\d{2}-\d{2}$/);
+  // The first-sync screen shows at this URL too. Shortcuts work only after it.
+  await expect(page.getByRole("main")).toBeVisible();
 }
 
 export async function openToday(page: Page) {
@@ -149,6 +151,28 @@ export async function openTaskActions(page: Page, title: string) {
   await expect(page.getByRole("menu")).toBeVisible();
 }
 
+/**
+ * The open task details in any layout. The closed side panel keeps its
+ * content mounted with aria-hidden, so it does not match.
+ */
+export function openDetailsPanel(page: Page): Locator {
+  return page.locator(
+    '[data-testid="item-details-panel"]:not([aria-hidden="true"])',
+  );
+}
+
+/** Picks where task details open, in the space settings. */
+export async function setDetailsLayout(
+  page: Page,
+  layout: "Side panel" | "Next to task" | "Center",
+) {
+  await page.getByRole("button", { name: "Space settings" }).click();
+  await page
+    .getByRole("combobox", { name: "Task details" })
+    .selectOption({ label: layout });
+  await page.getByRole("button", { name: "Close settings" }).click();
+}
+
 export async function openTaskDetails(page: Page, title: string) {
   const item = taskItem(page, title);
   await expect(item).toBeVisible();
@@ -169,16 +193,13 @@ export async function openTaskDetails(page: Page, title: string) {
     return { item, description };
   }
 
-  const isAlreadyOpen = await description
-    .waitFor({ state: "visible", timeout: 500 })
-    .then(() => true)
-    .catch(() => false);
-
-  if (!isAlreadyOpen) {
+  const panel = openDetailsPanel(page);
+  if ((await panel.count()) === 0) {
     await page.keyboard.press("KeyV");
   }
 
-  await expect(page.getByText("Item Details")).toBeVisible();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Details" })).toBeVisible();
   await expect(description).toBeVisible();
 
   return { item, description };

@@ -24,7 +24,7 @@ test("keeps view navigation usable when the sidebar is resized and reopened", as
   await page.mouse.move(230, 200);
   await page.mouse.up();
 
-  for (const name of ["Tasks", "Habits", "Stats"]) {
+  for (const name of ["All tasks", "Habits", "Stats"]) {
     const link = navigation.getByRole("link", { name, exact: true });
     await expect(link).toBeInViewport();
     const fits = await link.evaluate((element) => {
@@ -47,15 +47,19 @@ test("keeps view navigation usable when the sidebar is resized and reopened", as
   await expect(navigation).not.toBeInViewport();
   await toggle.click();
   await expect(navigation).toBeInViewport();
-  await navigation.getByRole("link", { name: "Tasks", exact: true }).click();
+  await navigation
+    .getByRole("link", { name: "All tasks", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "All tasks", exact: true }),
   ).toBeVisible();
   await navigation.getByRole("link", { name: "Timeline", exact: true }).click();
   await expect(
-    page.getByRole("link", { name: "Today", exact: true }),
+    page.getByRole("link", { name: "Jump to today", exact: true }),
   ).toBeVisible();
-  await navigation.getByRole("link", { name: "Tasks", exact: true }).click();
+  await navigation
+    .getByRole("link", { name: "All tasks", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "All tasks", exact: true }),
   ).toBeVisible();
@@ -71,7 +75,7 @@ test.describe("mobile sidebar navigation", () => {
     const navigation = page.getByRole("navigation", {
       name: "Space navigation",
     });
-    for (const name of ["Habits", "Stats", "Tasks"]) {
+    for (const name of ["Habits", "Stats", "All tasks"]) {
       await page.getByRole("button", { name: "Toggle Sidebar" }).tap();
       const link = navigation.getByRole("link", { name, exact: true });
       await expect(link).toBeInViewport();
@@ -79,7 +83,7 @@ test.describe("mobile sidebar navigation", () => {
       await expect(navigation).toBeHidden();
       await expect(page).toHaveURL(
         new RegExp(
-          `/spaces/[^/]+/${name === "Tasks" ? "all-tasks" : name.toLowerCase()}`,
+          `/spaces/[^/]+/${name === "All tasks" ? "all-tasks" : name.toLowerCase()}`,
         ),
       );
     }
@@ -90,9 +94,13 @@ test.describe("mobile sidebar navigation", () => {
     await navigation.getByRole("link", { name: "Timeline", exact: true }).tap();
     await expect(page.getByRole("dialog", { name: "Sidebar" })).toBeHidden();
     await expect(
-      page.getByRole("link", { name: "Today", exact: true }),
+      page.getByRole("link", { name: "Jump to today", exact: true }),
     ).toBeVisible();
-    await navigation.getByRole("link", { name: "Tasks", exact: true }).tap();
+    // Timeline now uses the same shell as every page: open the drawer first.
+    await page.getByRole("button", { name: "Toggle Sidebar" }).tap();
+    await navigation
+      .getByRole("link", { name: "All tasks", exact: true })
+      .tap();
     await expect(navigation).toBeHidden();
     await expect(
       page.getByRole("heading", { name: "All tasks", exact: true }),

@@ -1,9 +1,10 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { authenticateBearerToken } from "../../services/authentication";
+import { authenticateRequest } from "../../services/authentication";
 import {
   createProjectSection,
   deleteProjectSection,
+  getProjectSection,
   listProjectSections,
   moveProjectSection,
   updateProjectSection,
@@ -42,11 +43,11 @@ export const sectionRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        const sections = listProjectSections({
+        const sections = await listProjectSections({
           spaceId: request.params.spaceId,
           projectId: request.params.projectId,
           userId: user.id,
@@ -85,10 +86,10 @@ export const sectionRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const section = createProjectSection({
+        const section = await createProjectSection({
           spaceId: request.params.spaceId,
           projectId: request.params.projectId,
           userId: user.id,
@@ -101,6 +102,46 @@ export const sectionRoutes: FastifyPluginAsyncZod = async (server) => {
           reply,
           error,
           "Failed to create project section",
+        );
+      }
+    },
+  );
+
+  server.get(
+    "/spaces/:spaceId/sections/:sectionId",
+    {
+      schema: {
+        operationId: "getProjectSection",
+        summary: "Get a project section",
+        tags: ["Project sections"],
+        security: [{ bearerAuth: [] }],
+        params: SectionParamsSchema,
+        response: {
+          200: ProjectSectionResponseSchema,
+          400: ErrorResponseSchema,
+          401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
+          404: ErrorResponseSchema,
+          500: ErrorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = await authenticateRequest(request);
+      if (!user) return unauthorized(reply);
+      try {
+        const section = await getProjectSection({
+          spaceId: request.params.spaceId,
+          sectionId: request.params.sectionId,
+          userId: user.id,
+        });
+        return reply.code(200).send({ section });
+      } catch (error) {
+        return sendSectionError(
+          request,
+          reply,
+          error,
+          "Failed to get project section",
         );
       }
     },
@@ -128,10 +169,10 @@ export const sectionRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const section = updateProjectSection({
+        const section = await updateProjectSection({
           spaceId: request.params.spaceId,
           sectionId: request.params.sectionId,
           userId: user.id,
@@ -170,10 +211,10 @@ export const sectionRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        deleteProjectSection({
+        await deleteProjectSection({
           spaceId: request.params.spaceId,
           sectionId: request.params.sectionId,
           userId: user.id,
@@ -212,10 +253,10 @@ export const sectionRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
       try {
-        const section = moveProjectSection({
+        const section = await moveProjectSection({
           spaceId: request.params.spaceId,
           sectionId: request.params.sectionId,
           userId: user.id,

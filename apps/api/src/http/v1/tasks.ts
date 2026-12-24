@@ -1,16 +1,18 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { authenticateBearerToken } from "../../services/authentication";
+import { authenticateRequest } from "../../services/authentication";
 import { listSectionItems } from "../../services/items";
 import {
   createSectionTask,
   deleteTask,
   getTask,
-  listSpaceTasks,
   moveTask,
   updateTask,
 } from "../../services/tasks";
 import { clearTaskSchedule, scheduleTask } from "../../services/scheduling";
+import { listSpaceTasks } from "../../services/taskQueries";
+import { listScheduledTasks } from "../../services/scheduledTasks";
+import { getDMY } from "@will-be-done/slices/space";
 import { sendError as handleTaskError, unauthorized } from "../errors";
 import {
   SectionTasksParamsSchema,
@@ -18,49 +20,121 @@ import {
   ErrorResponseSchema,
   ListSectionItemsQuerySchema,
   ListSectionItemsResponseSchema,
-  ListTasksResponseSchema,
+  ListSpaceTasksQuerySchema,
   MoveTaskBodySchema,
+  PaginatedTasksResponseSchema,
   ScheduleTaskBodySchema,
   ScheduleTaskResponseSchema,
   TaskParamsSchema,
   TaskResponseSchema,
-  SpaceParamsSchema,
   UpdateTaskBodySchema,
+  ScheduledTasksQuerySchema,
+  SpaceParamsSchema,
 } from "../schemas";
+import { noopBackendAnalytics, type BackendAnalytics } from "../../analytics";
 
-export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
+interface TaskRoutesOptions {
+  analytics?: BackendAnalytics;
+}
+
+function daysAhead(date: string, now = new Date()) {
+  const today = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  return Math.round((Date.parse(`${date}T00:00:00Z`) - today) / 86_400_000);
+}
+
+export const taskRoutes: FastifyPluginAsyncZod<TaskRoutesOptions> = async (
+  server,
+  { analytics = noopBackendAnalytics },
+) => {
   server.get(
     "/spaces/:spaceId/tasks",
     {
       schema: {
-        operationId: "listSpaceTasks",
-        summary: "List all tasks in a space",
+        operationId: "listTasks",
+        summary: "List tasks in a space",
         description:
-          "Returns every todo and completed task once, including Inbox tasks. Templates are excluded. Each task includes its current scheduled date.",
+          "Returns tasks ordered by creation time descending with opaque cursor pagination.",
         tags: ["Tasks"],
         security: [{ bearerAuth: [] }],
         params: SpaceParamsSchema,
+        querystring: ListSpaceTasksQuerySchema,
         response: {
-          200: ListTasksResponseSchema,
+          200: PaginatedTasksResponseSchema,
           400: ErrorResponseSchema,
           401: ErrorResponseSchema,
           403: ErrorResponseSchema,
+          404: ErrorResponseSchema,
           500: ErrorResponseSchema,
         },
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        const tasks = listSpaceTasks({
-          spaceId: request.params.spaceId,
-          userId: user.id,
-        });
-        return reply.code(200).send({ tasks });
+        return reply.code(200).send(
+          await listSpaceTasks({
+            spaceId: request.params.spaceId,
+            userId: user.id,
+            ...request.query,
+          }),
+        );
       } catch (error) {
         return handleTaskError(request, reply, error, "Failed to list tasks");
+      }
+    },
+  );
+
+  server.get(
+    "/spaces/:spaceId/scheduled-tasks",
+    {
+      schema: {
+        operationId: "listScheduledTasks",
+        summary: "List overdue or upcoming tasks",
+        description:
+          "Returns scheduled todo tasks ordered by schedule date. Overdue excludes relativeTo; upcoming includes it.",
+        tags: ["Tasks"],
+        security: [{ bearerAuth: [] }],
+        params: SpaceParamsSchema,
+        querystring: ScheduledTasksQuerySchema,
+        response: {
+          200: PaginatedTasksResponseSchema,
+          400: ErrorResponseSchema,
+          401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
+          404: ErrorResponseSchema,
+          500: ErrorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = await authenticateRequest(request);
+      if (!user) return unauthorized(reply);
+
+      try {
+        return reply.code(200).send(
+          await listScheduledTasks({
+            spaceId: request.params.spaceId,
+            userId: user.id,
+            scope: request.query.scope,
+            relativeTo: request.query.relativeTo ?? getDMY(new Date()),
+            to: request.query.to,
+            cursor: request.query.cursor,
+            limit: request.query.limit,
+          }),
+        );
+      } catch (error) {
+        return handleTaskError(
+          request,
+          reply,
+          error,
+          "Failed to list scheduled tasks",
+        );
       }
     },
   );
@@ -73,7 +147,7 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
         summary: "List section items",
         description:
           "Returns todo tasks and templates in display order by default. When taskState is done, returns completed tasks only.",
-        tags: ["Items"],
+        tags: ["Project sections"],
         security: [{ bearerAuth: [] }],
         params: SectionTasksParamsSchema,
         querystring: ListSectionItemsQuerySchema,
@@ -88,11 +162,11 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        const items = listSectionItems({
+        const items = await listSectionItems({
           spaceId: request.params.spaceId,
           sectionId: request.params.sectionId,
           userId: user.id,
@@ -127,11 +201,11 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        const task = createSectionTask({
+        const task = await createSectionTask({
           spaceId: request.params.spaceId,
           sectionId: request.params.sectionId,
           userId: user.id,
@@ -164,11 +238,11 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        const task = getTask({
+        const task = await getTask({
           spaceId: request.params.spaceId,
           taskId: request.params.taskId,
           userId: user.id,
@@ -202,11 +276,11 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        const task = updateTask({
+        const task = await updateTask({
           spaceId: request.params.spaceId,
           taskId: request.params.taskId,
           userId: user.id,
@@ -225,6 +299,8 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       schema: {
         operationId: "deleteTask",
         summary: "Delete a task",
+        description:
+          "Moves the task to the trash, where it can be restored from the app for 30 days.",
         tags: ["Tasks"],
         security: [{ bearerAuth: [] }],
         params: TaskParamsSchema,
@@ -239,14 +315,26 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        deleteTask({
+        const task = await deleteTask({
           spaceId: request.params.spaceId,
           taskId: request.params.taskId,
           userId: user.id,
+        });
+        analytics.capture({
+          name: "task_deleted",
+          distinctId: user.id,
+          properties: {
+            age_hours: Math.max(
+              0,
+              Math.round(((Date.now() - task.createdAt) / 3_600_000) * 10) / 10,
+            ),
+            deletion_method: "api",
+            previous_state: task.state,
+          },
         });
         return reply.code(204).send(null);
       } catch (error) {
@@ -275,15 +363,25 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        clearTaskSchedule({
+        const previousDate = await clearTaskSchedule({
           spaceId: request.params.spaceId,
           taskId: request.params.taskId,
           userId: user.id,
         });
+        if (previousDate) {
+          analytics.capture({
+            name: "task_unscheduled",
+            distinctId: user.id,
+            properties: {
+              previous_days_ahead: daysAhead(previousDate),
+              unscheduling_method: "api",
+            },
+          });
+        }
         return reply.code(204).send(null);
       } catch (error) {
         return handleTaskError(
@@ -320,18 +418,38 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        return reply.code(200).send(
-          scheduleTask({
-            spaceId: request.params.spaceId,
-            taskId: request.params.taskId,
-            userId: user.id,
-            ...request.body,
-          }),
-        );
+        const { previousDate, ...response } = await scheduleTask({
+          spaceId: request.params.spaceId,
+          taskId: request.params.taskId,
+          userId: user.id,
+          ...request.body,
+        });
+        const nextDaysAhead = daysAhead(response.date);
+        if (previousDate) {
+          analytics.capture({
+            name: "task_rescheduled",
+            distinctId: user.id,
+            properties: {
+              days_ahead: nextDaysAhead,
+              previous_days_ahead: daysAhead(previousDate),
+              scheduling_method: "api",
+            },
+          });
+        } else {
+          analytics.capture({
+            name: "task_scheduled",
+            distinctId: user.id,
+            properties: {
+              days_ahead: nextDaysAhead,
+              scheduling_method: "api",
+            },
+          });
+        }
+        return reply.code(200).send(response);
       } catch (error) {
         return handleTaskError(
           request,
@@ -365,11 +483,11 @@ export const taskRoutes: FastifyPluginAsyncZod = async (server) => {
       },
     },
     async (request, reply) => {
-      const user = authenticateBearerToken(request.headers.authorization);
+      const user = await authenticateRequest(request);
       if (!user) return unauthorized(reply);
 
       try {
-        const task = moveTask({
+        const task = await moveTask({
           spaceId: request.params.spaceId,
           taskId: request.params.taskId,
           userId: user.id,

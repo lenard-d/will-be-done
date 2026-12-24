@@ -10,6 +10,7 @@ import { useCurrentDate } from "@/components/DaysBoard/hooks";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils.ts";
 import { ActivityDayDetails } from "./ActivityDayDetails";
+import { PageHeader } from "@/components/Layout/PageHeader";
 import {
   buildHabitStats,
   type ActivityHeatmap as ActivityHeatmapData,
@@ -31,11 +32,13 @@ const ActivityHeatmap = ({ heatmap }: { heatmap: ActivityHeatmapData }) => {
 
   return (
     <section className="min-w-0">
-      <h2 className="text-xl font-bold text-content">Activity history</h2>
-      <p className="mt-1 text-sm text-content-tinted/75">Last 13 weeks</p>
-      <div className="mt-6 w-full max-w-sm">
+      <h2 className="text-[15px] font-semibold text-content">
+        Activity history
+      </h2>
+      <p className="mt-0.5 text-[13px] text-content-tinted-2">Last 13 weeks</p>
+      <div className="mt-4 w-full max-w-sm">
         <div
-          className="mb-2 grid gap-1 text-xs text-content-tinted/75"
+          className="mb-2 grid gap-1 text-[12px] text-content-tinted-2"
           style={{ gridTemplateColumns: weekColumns }}
           aria-hidden="true"
         >
@@ -79,9 +82,9 @@ const DailyActivityChart = ({ days }: { days: DayMetric[] }) => {
 
   return (
     <section className="min-w-0">
-      <h2 className="text-xl font-bold text-content">Daily activity</h2>
-      <p className="mt-1 text-sm text-content-tinted/75">Last 30 days</p>
-      <div className="mt-6 flex h-44 items-end gap-1 rounded-lg bg-panel-tinted/60 px-3 py-3 ring-1 ring-ring/50 sm:gap-1.5">
+      <h2 className="text-[15px] font-semibold text-content">Daily activity</h2>
+      <p className="mt-0.5 text-[13px] text-content-tinted-2">Last 30 days</p>
+      <div className="mt-4 flex h-44 items-end gap-1 rounded-lg px-1 py-3 sm:gap-1.5">
         {days.map((day) => (
           <ActivityDayDetails
             key={day.date}
@@ -99,7 +102,7 @@ const DailyActivityChart = ({ days }: { days: DayMetric[] }) => {
         ))}
       </div>
       <div
-        className="mt-2 flex justify-between text-xs text-content-tinted/75"
+        className="mt-2 flex justify-between text-[12px] text-content-tinted-2"
         aria-hidden="true"
       >
         <span>{days[0] && format(parseISO(days[0].date), "MMM d")}</span>
@@ -108,6 +111,8 @@ const DailyActivityChart = ({ days }: { days: DayMetric[] }) => {
     </section>
   );
 };
+
+const formatDays = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
 
 export const StatsView = () => {
   const { data: tasks = [] } = useAsyncSelector({
@@ -128,41 +133,41 @@ export const StatsView = () => {
     [tasks, habits, completions, today],
   );
   const blocks = [
-    ["tasks done", stats.totalDone, "all-time"],
-    ["habit check-ins", stats.totalHabitCompletions, "all-time"],
-    ["recent activity", stats.doneLast30Days, "last 30 days"],
-    ["current streak", `${stats.currentStreakDays}d`, "global activity"],
-    ["best streak", `${stats.bestStreakDays}d`, "global activity"],
+    ["Tasks done", stats.totalDone, "All time"],
+    ["Habit check-ins", stats.totalHabitCompletions, "All time"],
+    ["Done recently", stats.doneLast30Days, "Last 30 days"],
+    [
+      "Current streak",
+      formatDays(stats.currentStreakDays),
+      "Days with activity",
+    ],
+    ["Best streak", formatDays(stats.bestStreakDays), "Days with activity"],
   ] as const;
 
   return (
-    <div className="h-full overflow-y-auto bg-surface">
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-10 sm:px-6">
-        <header>
-          <h1 className="text-4xl font-bold text-content">Stats</h1>
-        </header>
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
-          {blocks.map(([label, value, helper]) => (
-            <div key={label}>
-              <div className="text-[10px] uppercase tracking-widest text-content-tinted/55">
-                {label}
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeader title="Stats" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 px-4 pt-6 pb-16 sm:px-6">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
+            {blocks.map(([label, value, helper]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-[13px] text-content-tinted">{label}</dt>
+                <dd className="mt-1 text-[26px] leading-8 font-semibold tabular-nums text-content">
+                  {value}
+                </dd>
+                <dd className="text-[12px] text-content-tinted-2">{helper}</dd>
               </div>
-              <div className="mt-2 text-3xl font-bold tabular-nums text-content">
-                {value}
-              </div>
-              <div className="mt-1 text-xs text-content-tinted/65">
-                {helper}
-              </div>
+            ))}
+          </dl>
+          <TooltipProvider delayDuration={100}>
+            <div className="grid gap-10 xl:grid-cols-2">
+              <DailyActivityChart days={stats.last30Days} />
+              <ActivityHeatmap heatmap={stats.activityHeatmap} />
             </div>
-          ))}
+          </TooltipProvider>
         </div>
-        <TooltipProvider delayDuration={100}>
-          <div className="grid gap-10 xl:grid-cols-2">
-            <DailyActivityChart days={stats.last30Days} />
-            <ActivityHeatmap heatmap={stats.activityHeatmap} />
-          </div>
-        </TooltipProvider>
-      </main>
+      </div>
     </div>
   );
 };

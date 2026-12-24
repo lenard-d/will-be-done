@@ -1,24 +1,28 @@
-import { selectFrom, v } from "@will-be-done/hyperdb";
+import { selectFrom, v, type SelectorGenerator } from "@will-be-done/hyperdb";
 import { action, selector } from "../builders";
 import { dailyDateFormat, generateKeyPositionedBetween } from "./utils";
 import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
 import { createTask, taskById, defaultTask } from "./tasks";
 import { taskTemplateById } from "./taskTemplates";
+import { noteById } from "./notes";
 import { parse } from "date-fns";
 import {
   tasksTable,
   taskTemplatesTable,
+  notesTable,
   dailyEntriesTable,
   projectSectionsTable,
   projectsTable,
   dailyListsTable,
   checklistItemsTable,
+  item as itemSchema,
   listItem,
   dailyEntryType,
   stashEntryType,
+  isDailyEntry,
+  isStashEntry,
+  isNote,
   type ListItem,
-  type Task,
-  type TaskTemplate,
   type Project,
   type ProjectSection,
   type DailyList,
@@ -35,6 +39,7 @@ export type ItemForDisplay = {
   dailyEntry?: DailyEntry;
   dateOfTask: Date | undefined;
   lastScheduleTime: Date | undefined;
+  scheduledTime: string | null;
   hasChecklist: boolean;
 };
 
@@ -45,7 +50,7 @@ export const firstProjectSectionItem = selector({
   args: { projectSectionId: v.string() },
   handler: function* firstProjectSectionItem({
     projectSectionId,
-  }): Generator<unknown, Item, unknown> {
+  }): SelectorGenerator<Item> {
     const ids = yield* projectSectionItemIds({ projectSectionId });
     if (ids.length === 0) return defaultTask;
 
@@ -58,7 +63,7 @@ export const lastProjectSectionItem = selector({
   args: { projectSectionId: v.string() },
   handler: function* lastProjectSectionItem({
     projectSectionId,
-  }): Generator<unknown, Item, unknown> {
+  }): SelectorGenerator<Item> {
     const ids = yield* projectSectionItemIds({ projectSectionId });
     if (ids.length === 0) return defaultTask;
 
@@ -86,7 +91,12 @@ export const projectSectionItems = selector({
       "byProjectSectionIdOrderStates",
     ).where((q) => q.eq("projectSectionId", projectSectionId));
 
-    const allItems = [...tasks, ...templates];
+    const notes = yield* selectFrom(
+      notesTable,
+      "byProjectSectionIdOrder",
+    ).where((q) => q.eq("projectSectionId", projectSectionId));
+
+    const allItems = [...tasks, ...templates, ...notes];
 
     return allItems.sort((a, b) => {
       if (a.orderToken > b.orderToken) {
@@ -97,20 +107,20 @@ export const projectSectionItems = selector({
       }
 
       return 0;
-    }) as (Task | TaskTemplate)[];
+    }) as Item[];
   },
 });
 
 export const projectSectionItemsForDisplay = selector({
   name: "projectSectionItemsForDisplay",
   args: {
-    items: v.array(v.union(tasksTable.v(), taskTemplatesTable.v())),
+    items: v.array(itemSchema),
     listItems: v.array(listItem),
   },
   handler: function* projectSectionItemsForDisplay({
     items,
     listItems,
-  }): Generator<unknown, ItemForDisplay[], unknown> {
+  }): SelectorGenerator<ItemForDisplay[]> {
     const projectSectionIds = [
       ...new Set(items.map((item) => item.projectSectionId)),
     ];
@@ -137,12 +147,12 @@ export const projectSectionItemsForDisplay = selector({
 
     const itemIds = items.map((item) => item.id);
     const entries = itemIds.length
-      ? yield* selectFrom(dailyEntriesTable, "byId").where((q) =>
-          itemIds.map((id) => q.eq("id", id)),
+      ? yield* selectFrom(dailyEntriesTable, "byTaskId").where((q) =>
+          itemIds.map((id) => q.eq("taskId", id)),
         )
       : [];
     const dailyEntryMap = new Map(
-      (entries as DailyEntry[]).map((entry) => [entry.id, entry]),
+      (entries as DailyEntry[]).map((entry) => [entry.taskId, entry]),
     );
 
     const dailyListIds = [
@@ -158,14 +168,19 @@ export const projectSectionItemsForDisplay = selector({
     );
     const listItemMap = new Map(
       listItems.map((listItem) => [
-        `${listItem.type}:${listItem.id}`,
+        `${listItem.type}:${
+          isDailyEntry(listItem) || isStashEntry(listItem)
+            ? listItem.taskId
+            : listItem.id
+        }`,
         listItem,
       ]),
     );
 
-    const checklistItems = items.length
+    const checklistParents = items.filter((item) => !isNote(item));
+    const checklistItems = checklistParents.length
       ? yield* selectFrom(checklistItemsTable, "byParentOrder").where((q) =>
-          items.map((item) =>
+          checklistParents.map((item) =>
             q.eq("parentType", item.type).eq("parentId", item.id),
           ),
         )
@@ -208,6 +223,7 @@ export const projectSectionItemsForDisplay = selector({
           dailyEntry: entry,
           dateOfTask,
           lastScheduleTime: dateOfTask,
+          scheduledTime: entry?.time ?? null,
           hasChecklist: hasChecklistMap.get(`${item.id}:${item.type}`) ?? false,
         };
       })
@@ -269,12 +285,15 @@ export const projectSectionItemById = selector({
   args: { id: v.string() },
   handler: function* projectSectionItemById({
     id,
-  }): Generator<unknown, Item | undefined, unknown> {
+  }): SelectorGenerator<Item | undefined> {
     const task = yield* taskById({ id });
     if (task) return task;
 
     const template = yield* taskTemplateById({ id });
     if (template) return template;
+
+    const note = yield* noteById({ id });
+    if (note) return note;
 
     return undefined;
   },
@@ -285,7 +304,7 @@ export const projectSectionItemByIdOrDefault = selector({
   args: { id: v.string() },
   handler: function* projectSectionItemByIdOrDefault({
     id,
-  }): Generator<unknown, Item, unknown> {
+  }): SelectorGenerator<Item> {
     return (yield* projectSectionItemById({ id })) || defaultTask;
   },
 });
@@ -295,7 +314,7 @@ export const projectSectionItemSiblings = selector({
   args: { itemId: v.string() },
   handler: function* projectSectionItemSiblings({
     itemId,
-  }): Generator<unknown, [Item | undefined, Item | undefined], unknown> {
+  }): SelectorGenerator<[Item | undefined, Item | undefined]> {
     const item = yield* projectSectionItemByIdOrDefault({ id: itemId });
     if (!item) return [undefined, undefined];
 
@@ -318,28 +337,59 @@ export const projectSectionItemSiblings = selector({
   },
 });
 
+// Neighbors of an item in a given section. It may sit in another section,
+// such as one it was just moved out of; its order token still places it.
+export const projectSectionItemNeighbors = selector({
+  name: "projectSectionItemNeighbors",
+  args: { itemId: v.string(), projectSectionId: v.string() },
+  handler: function* projectSectionItemNeighbors({
+    itemId,
+    projectSectionId,
+  }): SelectorGenerator<[Item | undefined, Item | undefined]> {
+    const item = yield* projectSectionItemById({ id: itemId });
+    if (!item) return [undefined, undefined];
+    if (item.projectSectionId === projectSectionId) {
+      return yield* projectSectionItemSiblings({ itemId });
+    }
+
+    const items = yield* projectSectionItems({ projectSectionId });
+    const afterIndex = items.findIndex(
+      (other) => other.orderToken > item.orderToken,
+    );
+    return afterIndex === -1
+      ? [items.at(-1), undefined]
+      : [items[afterIndex - 1], items[afterIndex]];
+  },
+});
+
 export const createTaskNextToSectionItem = action({
   name: "createTaskNextToSectionItem",
   args: {
     itemId: v.string(),
     position: v.union(v.literal("before"), v.literal("after")),
     taskParams: v.optional(v.partial(tasksTable.v())),
+    projectSectionId: v.optional(v.string()),
   },
   handler: function* createTaskNextToSectionItem({
     itemId,
     position,
     taskParams,
+    projectSectionId,
   }) {
     const item = yield* projectSectionItemById({ id: itemId });
     if (!item) throw new Error("Item not found");
+    const sectionId = projectSectionId ?? item.projectSectionId;
 
     return yield* createTask({
       task: {
         ...taskParams,
-        projectSectionId: item.projectSectionId,
+        projectSectionId: sectionId,
         orderToken: generateKeyPositionedBetween(
           item,
-          yield* projectSectionItemSiblings({ itemId }),
+          yield* projectSectionItemNeighbors({
+            itemId,
+            projectSectionId: sectionId,
+          }),
           position,
         ),
       },

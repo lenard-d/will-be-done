@@ -9,6 +9,7 @@ import {
   projectSidebarLink,
   signupUser,
   uniqueE2EName,
+  setDetailsLayout,
 } from "./helpers";
 
 test("keeps the All tasks sidebar toggle beside the title and adds columns from the end of the board", async ({
@@ -19,7 +20,7 @@ test("keeps the All tasks sidebar toggle beside the title and adds columns from 
   await createSpace(page, space);
   await openSpace(page, space);
   await createTodayTask(page, "Desktop header task");
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   const view = page.locator('[data-task-sort-view="all-tasks"]');
   const heading = view.getByRole("heading", { name: "All tasks" });
   const sidebarToggle = view
@@ -185,6 +186,7 @@ test("keeps task details at the top while the view and sidebar remain usable", a
   await signupUser(page);
   await createSpace(page, spaceName);
   await openSpace(page, spaceName);
+  await setDetailsLayout(page, "Side panel");
   const task = await createTodayTask(page, "Full height details");
   await task.click();
   await page.keyboard.press("KeyV");
@@ -199,7 +201,7 @@ test("keeps task details at the top while the view and sidebar remain usable", a
   const trigger = page.locator('[data-sidebar="trigger"]');
   await trigger.click();
   await trigger.click();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "All tasks", exact: true }),
   ).toBeVisible();
@@ -305,7 +307,7 @@ test.describe("mobile task header", () => {
     await openSpace(page, space);
     await createTodayTask(page, "Mobile header task");
     await page.locator('[data-sidebar="trigger"]').tap();
-    await page.getByRole("link", { name: "Tasks", exact: true }).tap();
+    await page.getByRole("link", { name: "All tasks", exact: true }).tap();
     const header = page
       .locator("header[data-command-palette-swipe-region]")
       .filter({ visible: true });
@@ -344,7 +346,7 @@ test("keeps mobile task headers fixed while All tasks and Inbox scroll", async (
   }
   await page.setViewportSize({ width: 320, height: 640 });
   await page.locator('[data-sidebar="trigger"]').click();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(page.locator('[data-slot="sheet-overlay"]')).toHaveCount(0);
   const header = page
     .locator("header[data-command-palette-swipe-region]")

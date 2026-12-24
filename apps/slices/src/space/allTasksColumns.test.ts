@@ -50,11 +50,15 @@ function columns(db: DB) {
   return selectSync(db, { selector: allTasksColumns, args: {} });
 }
 
-function changesAfter(db: DB, after: string) {
+const clock = (time: number) =>
+  `${String(time).padStart(16, "0")}-00000000-test`;
+
+function changesAfter(db: DB, afterClock: string) {
   return selectSync(db, {
     selector: getChangesetAfter,
     args: {
-      after,
+      // Every change stamped after this clock.
+      after: afterClock ? { clock: afterClock, changeId: "\uffff" } : null,
       registeredSyncableTableNameMap: registeredSpaceSyncableTableNameMap,
     },
   }).changesets;
@@ -253,13 +257,13 @@ describe("saved All tasks columns", () => {
         tableDef: allTasksColumnsTable,
         row: column,
         clientId: "source",
-        nextClock: "001",
+        nextClock: clock(1),
       }),
     );
     const initial = selectSync(source, {
       selector: getChangesetAfter,
       args: {
-        after: "",
+        after: null,
         registeredSyncableTableNameMap: registeredSpaceSyncableTableNameMap,
       },
     });
@@ -267,7 +271,7 @@ describe("saved All tasks columns", () => {
       destination,
       mergeChanges({
         input: initial.changesets,
-        nextClock: "002",
+        nextClock: clock(2),
         clientId: "destination",
         registeredSyncableTableNameMap: registeredSpaceSyncableTableNameMap,
       }),
@@ -289,13 +293,13 @@ describe("saved All tasks columns", () => {
         oldRow: column,
         newRow: updated,
         clientId: "source",
-        nextClock: "003",
+        nextClock: clock(3),
       }),
     );
     const changes = selectSync(source, {
       selector: getChangesetAfter,
       args: {
-        after: "001",
+        after: { clock: clock(1), changeId: "\uffff" },
         registeredSyncableTableNameMap: registeredSpaceSyncableTableNameMap,
       },
     });
@@ -303,7 +307,7 @@ describe("saved All tasks columns", () => {
       destination,
       mergeChanges({
         input: changes.changesets,
-        nextClock: "004",
+        nextClock: clock(4),
         clientId: "destination",
         registeredSyncableTableNameMap: registeredSpaceSyncableTableNameMap,
       }),
@@ -374,11 +378,11 @@ describe("saved All tasks columns", () => {
           tableDef: allTasksColumnsTable,
           row,
           clientId: "desktop",
-          nextClock: "001",
+          nextClock: clock(1),
         }),
       );
     }
-    mergeInto(phone, changesAfter(desktop, ""), "002");
+    mergeInto(phone, changesAfter(desktop, ""), clock(2));
     syncDispatch(desktop, deleteAllTasksColumn({ id: first.id }));
     syncDispatch(
       desktop,
@@ -386,7 +390,7 @@ describe("saved All tasks columns", () => {
         tableDef: allTasksColumnsTable,
         row: first,
         clientId: "desktop",
-        nextClock: "003",
+        nextClock: clock(3),
       }),
     );
     syncDispatch(phone, deleteAllTasksColumn({ id: second.id }));
@@ -396,13 +400,13 @@ describe("saved All tasks columns", () => {
         tableDef: allTasksColumnsTable,
         row: second,
         clientId: "phone",
-        nextClock: "004",
+        nextClock: clock(4),
       }),
     );
-    const desktopChanges = changesAfter(desktop, "002");
-    const phoneChanges = changesAfter(phone, "002");
-    mergeInto(desktop, phoneChanges, "005");
-    mergeInto(phone, desktopChanges, "006");
+    const desktopChanges = changesAfter(desktop, clock(2));
+    const phoneChanges = changesAfter(phone, clock(2));
+    mergeInto(desktop, phoneChanges, clock(5));
+    mergeInto(phone, desktopChanges, clock(6));
     expect([columns(desktop), columns(phone)]).toEqual([[], []]);
     for (const db of [desktop, phone]) {
       expect(
@@ -424,10 +428,10 @@ describe("saved All tasks columns", () => {
         tableDef: allTasksColumnsTable,
         row: recovered,
         clientId: "desktop",
-        nextClock: "007",
+        nextClock: clock(7),
       }),
     );
-    mergeInto(phone, changesAfter(desktop, "006"), "008");
+    mergeInto(phone, changesAfter(desktop, clock(6)), clock(8));
     expect([columns(desktop), columns(phone)]).toEqual([
       [recovered],
       [recovered],

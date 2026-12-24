@@ -13,7 +13,9 @@ import {
   appHandleDrop,
   checklistItemType,
   dailyListType,
+  dailyEntryByTaskId,
   dailyEntryType,
+  itemByListItemId,
   habitType,
   projectSectionType,
   projectType,
@@ -30,19 +32,14 @@ import {
   getDOMColumnSiblingFirstItems,
 } from "@/components/Focus/domNavigation.ts";
 import { selectAsync } from "@will-be-done/hyperdb";
-import { useTaskCommandHistory } from "@/hooks/useTaskCommandHistory.ts";
-import {
-  shouldHandleTaskRedo,
-  shouldHandleTaskUndo,
-} from "@/store/taskCommandHistory.ts";
+import { isRedoShortcut, isUndoShortcut } from "@/store/historyShortcuts.ts";
+import { useHistoryReplay } from "@/hooks/useHistoryReplay.ts";
 import { sortedTaskDrop } from "@/components/TaskSorting/sortedTaskDrop";
-import { dailyEntryById } from "@will-be-done/slices/space";
 
 export function GlobalListener() {
   const dispatch = useAsyncDispatch();
   const db = useDB();
-  const { executeTaskCommand, redoTaskCommand, undoTaskCommand } =
-    useTaskCommandHistory();
+  const { undoTaskCommand, redoTaskCommand } = useHistoryReplay();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -68,7 +65,7 @@ export function GlobalListener() {
       }
       if (focusState.isFocusDisabled) return;
 
-      if (shouldHandleTaskUndo(e)) {
+      if (isUndoShortcut(e)) {
         if (
           !e.metaKey &&
           !e.ctrlKey &&
@@ -81,7 +78,7 @@ export function GlobalListener() {
         return;
       }
 
-      if (shouldHandleTaskRedo(e)) {
+      if (isRedoShortcut(e)) {
         e.preventDefault();
         void redoTaskCommand();
         return;
@@ -217,17 +214,29 @@ export function GlobalListener() {
               closestTarget && "taskSortMode" in closestTarget.data
                 ? closestTarget
                 : undefined;
-            const isTaskSource =
-              source.data.modelType === taskType ||
-              source.data.modelType === dailyEntryType ||
-              source.data.modelType === stashEntryType;
-            if (sortedTarget && isTaskSource && !isProjectColumnTransfer) {
+            const sourceType = source.data.modelType;
+            const taskSourceType =
+              sourceType === taskType ||
+              sourceType === dailyEntryType ||
+              sourceType === stashEntryType
+                ? sourceType
+                : null;
+            if (sortedTarget && taskSourceType && !isProjectColumnTransfer) {
+              // Day and Stash rows drag their entry; sorting moves the task.
+              const sourceItem = await selectAsync(db, {
+                selector: itemByListItemId,
+                args: {
+                  id: source.data.modelId,
+                  modelType: taskSourceType,
+                },
+              });
+              const sourceTaskId = sourceItem?.id ?? source.data.modelId;
               const sourceEntry = await selectAsync(db, {
-                selector: dailyEntryById,
-                args: { id: source.data.modelId },
+                selector: dailyEntryByTaskId,
+                args: { taskId: sourceTaskId },
               });
               const sortedDrop = sortedTaskDrop({
-                sourceId: source.data.modelId,
+                sourceId: sourceTaskId,
                 sourceDailyListId: sourceEntry?.dailyListId,
                 sourceFocusScope: taskSortFocusScope,
                 target: sortedTarget.data,
@@ -239,9 +248,7 @@ export function GlobalListener() {
               if (sortedDrop.handled) {
                 const action = sortedDrop.action;
                 if (action) {
-                  void executeTaskCommand([source.data.modelId], () =>
-                    dispatch(action),
-                  );
+                  void dispatch(action);
                 }
                 return;
               }
@@ -335,26 +342,20 @@ export function GlobalListener() {
 
             const sourceModelId = source.data.modelId;
             const sourceModelType = source.data.modelType;
-            const moveItem = () =>
-              dispatch(
-                appHandleDrop({
-                  id: targetItemInfo[1].id,
-                  modelType: targetItemInfo[1].type,
-                  dropId: sourceModelId,
-                  dropModelType: sourceModelType,
-                  edge: closestEdgeOfTarget || "top",
-                }),
-              );
-            if (isTaskSource) {
-              void executeTaskCommand([sourceModelId], moveItem);
-            } else {
-              void moveItem();
-            }
+            void dispatch(
+              appHandleDrop({
+                id: targetItemInfo[1].id,
+                modelType: targetItemInfo[1].type,
+                dropId: sourceModelId,
+                dropModelType: sourceModelType,
+                edge: closestEdgeOfTarget || "top",
+              }),
+            );
           })();
         },
       }),
     );
-  }, [db, dispatch, executeTaskCommand]);
+  }, [db, dispatch]);
 
   return <></>;
 }

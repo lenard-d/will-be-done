@@ -10,7 +10,8 @@
     "./space": "./src/space/index.ts",
     "./user": "./src/user/index.ts",
     "./common": "./src/common/index.ts",
-    "./traits": "./src/traits/index.ts"
+    "./traits": "./src/traits/index.ts",
+    "./desktop": "./src/desktop.ts"
   },
   "scripts": {
     "ts": "tsgo -b",
@@ -19,22 +20,33 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@will-be-done/hyperdb": "^0.4.3",
+    "@will-be-done/hyperdb": "^0.15.0",
     "date-fns": "^4.1.0",
     "es-toolkit": "^1.42.0",
     "fractional-indexing-jittered": "^1.0.0",
+    "ical.js": "^2.2.1",
+    "lib0": "^0.2.119",
+    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-gfm-autolink-literal": "2.0.1",
+    "mdast-util-gfm-strikethrough": "2.0.0",
+    "mdast-util-to-markdown": "2.1.2",
+    "micromark-extension-gfm-autolink-literal": "^2.1.0",
+    "micromark-extension-gfm-strikethrough": "^2.1.0",
     "rrule": "^2.8.1",
     "uuid": "^13.0.0",
     "uuid-by-string": "^4.0.0",
     "uuidv7": "^1.0.2",
+    "yjs": "^13.6.33",
     "zod": "^4.1.13"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^24.13.2",
     "@typescript/native-preview": "^7.0.0-dev.20260304.1",
     "eslint": "^9.39.1",
     "eslint-plugin-unused-imports": "^4.3.0",
+    "fast-check": "^4.10.2",
     "globals": "^16.5.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.48.0",
