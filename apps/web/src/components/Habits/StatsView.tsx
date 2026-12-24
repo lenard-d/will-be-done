@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils.ts";
 import { ActivityDayDetails } from "./ActivityDayDetails";
 import { PageHeader } from "@/components/Layout/PageHeader";
+import { StatsOverview } from "./StatsOverview";
 import {
   buildHabitStats,
   type ActivityHeatmap as ActivityHeatmapData,
@@ -112,8 +113,6 @@ const DailyActivityChart = ({ days }: { days: DayMetric[] }) => {
   );
 };
 
-const formatDays = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
-
 export const StatsView = () => {
   const { data: tasks = [] } = useAsyncSelector({
     selector: allTasks,
@@ -132,35 +131,13 @@ export const StatsView = () => {
     () => buildHabitStats(tasks, habits, completions, parseISO(today)),
     [tasks, habits, completions, today],
   );
-  const blocks = [
-    ["Tasks done", stats.totalDone, "All time"],
-    ["Habit check-ins", stats.totalHabitCompletions, "All time"],
-    ["Done recently", stats.doneLast30Days, "Last 30 days"],
-    [
-      "Current streak",
-      formatDays(stats.currentStreakDays),
-      "Days with activity",
-    ],
-    ["Best streak", formatDays(stats.bestStreakDays), "Days with activity"],
-  ] as const;
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader title="Stats" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 px-4 pt-6 pb-16 sm:px-6">
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
-            {blocks.map(([label, value, helper]) => (
-              <div key={label} className="min-w-0">
-                <dt className="text-[13px] text-content-tinted">{label}</dt>
-                <dd className="mt-1 text-[26px] leading-8 font-semibold tabular-nums text-content">
-                  {value}
-                </dd>
-                <dd className="text-[12px] text-content-tinted-2">{helper}</dd>
-              </div>
-            ))}
-          </dl>
           <TooltipProvider delayDuration={100}>
+            <StatsOverview stats={stats} />
             <div className="grid gap-10 xl:grid-cols-2">
               <DailyActivityChart days={stats.last30Days} />
               <ActivityHeatmap heatmap={stats.activityHeatmap} />
