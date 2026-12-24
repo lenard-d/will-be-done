@@ -1,22 +1,30 @@
 import { selectAsync, selectFrom } from "@will-be-done/hyperdb";
 import { selector } from "../builders";
+import { usersTable } from "../slices/authSlice";
 import { dbsTable } from "../slices/dbSlice";
 import { dbConfigByType } from "./configs";
 import { getHyperDB, getMainHyperDB } from "./db";
 
+// Each user has a user database with their id. Spaces are registered in dbs.
 const liveDbs = selector({
   name: "liveDbsForMigration",
   args: {},
   handler: function* () {
-    const dbs = yield* selectFrom(dbsTable, "byIdTypes");
-    return dbs.filter((db) => db.deletedAt === undefined);
+    const users = yield* selectFrom(usersTable, "byIds");
+    const spaces = yield* selectFrom(dbsTable, "byIdTypes");
+    return [
+      ...users.map((user) => ({ type: "user" as const, id: user.id })),
+      ...spaces
+        .filter((db) => db.type === "space" && db.deletedAt === undefined)
+        .map((db) => ({ type: db.type, id: db.id })),
+    ];
   },
 });
 
 export type MigratedDb = { type: "user" | "space"; id: string; ms: number };
 
 /**
- * Opens every registered user and space database once. Opening a database runs
+ * Opens every user and registered space database once. Opening a database runs
  * its migrations, so a deploy can apply them while the server is stopped.
  */
 export async function migrateAllDatabases(

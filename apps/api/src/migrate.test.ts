@@ -37,12 +37,14 @@ const registerSpace = `
 import { asyncDispatch } from "@will-be-done/hyperdb";
 import { getMainHyperDB, closeDatabases } from "./db/db";
 import { getDbByIdOrCreate } from "./slices/dbSlice";
+import { register } from "./slices/authSlice";
+await asyncDispatch(await getMainHyperDB(), register({ email: "migrate@example.com", hashedPassword: "not-a-real-hash" }));
 await asyncDispatch(await getMainHyperDB(), getDbByIdOrCreate({ id: "${spaceId}", type: "space", userId: "user-1" }));
 await closeDatabases();
 `;
 
 describe("migrate command", () => {
-  it("applies the migrations of every registered space, then exits", async () => {
+  it("opens every user and space database, then exits", async () => {
     const dbDir = mkdtempSync(join(tmpdir(), "wbd-migrate-test-"));
     dbDirs.push(dbDir);
     const seeded = await runBun(dbDir, ["-e", registerSpace]);
@@ -53,7 +55,8 @@ describe("migrate command", () => {
     expect(run.output).not.toContain("error");
     expect(run.code).toBe(0);
     expect(run.output).toContain(`Migrated space ${spaceId}`);
-    expect(run.output).toContain("Migrated 1 databases");
+    expect(run.output).toContain("Migrated user ");
+    expect(run.output).toContain("Migrated 2 databases");
     const space = new Database(join(dbDir, `space-${spaceId}.sqlite`), {
       readonly: true,
     });
