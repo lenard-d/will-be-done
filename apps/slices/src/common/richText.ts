@@ -534,7 +534,41 @@ const serialize = (root: Root) =>
     },
   }).replace(/\n$/, "");
 
+// A backslash before ASCII punctuation, the only escapes the writer makes.
+const markdownEscape = /\\[!-/:-@[-`{-~]/g;
+// Each check parses the whole text again, so long texts keep extra escapes.
+const MAX_ESCAPE_CHECKS = 16;
+
+/**
+ * The writer escapes more than it must, for example `snake\_case`. Drop each
+ * escape whose removal still parses to the same nodes, so stored markdown reads
+ * as typed. Escapes that protect literal text, such as `\*not bold\*`, stay.
+ */
+const dropNeedlessEscapes = (markdown: string, kind: RichTextKind) => {
+  if (!markdown.includes("\\")) return markdown;
+  const parsesTo = (text: string) =>
+    JSON.stringify(markdownToRichTextNodes(text, kind));
+  const target = parsesTo(markdown);
+  const unescaped = markdown.replace(markdownEscape, (escape) => escape[1]!);
+  if (parsesTo(unescaped) === target) return unescaped;
+
+  const positions = [...markdown.matchAll(markdownEscape)].map((m) => m.index);
+  if (positions.length > MAX_ESCAPE_CHECKS) return markdown;
+  let result = markdown;
+  // From the end, so earlier positions stay valid after a removal.
+  for (const index of positions.reverse()) {
+    const candidate = result.slice(0, index) + result.slice(index + 1);
+    if (parsesTo(candidate) === target) result = candidate;
+  }
+  return result;
+};
+
 export const richTextNodesToMarkdown = (
+  nodes: RichTextNode[],
+  kind: RichTextKind,
+): string => dropNeedlessEscapes(writeRichTextMarkdown(nodes, kind), kind);
+
+const writeRichTextMarkdown = (
   nodes: RichTextNode[],
   kind: RichTextKind,
 ): string => {

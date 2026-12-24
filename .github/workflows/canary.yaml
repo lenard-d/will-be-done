@@ -14,6 +14,8 @@ env:
 
 jobs:
   build-canary:
+    # Publishes upstream's images and releases, so forks skip it.
+    if: github.repository == 'will-be-done/will-be-done'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - name: Checkout code

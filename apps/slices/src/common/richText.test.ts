@@ -48,6 +48,21 @@ describe("rich text markdown", () => {
   });
 
   it.each([
+    ["Use snake_case names", "Use snake_case names"],
+    ["Use snake\\_case names", "Use snake_case names"],
+    ["Ticket [x] done, a+b=c & 50%", "Ticket [x] done, a+b=c & 50%"],
+    ["Literal \\*asterisks\\*", "Literal \\*asterisks*"],
+    ["\\# not a heading", "\\# not a heading"],
+    ["1\\. not a list", "1\\. not a list"],
+    ["Path C:\\\\temp and `a\\_b`", "Path C:\\temp and `a\\_b`"],
+  ])("writes content %j with only the escapes it needs", (typed, stored) => {
+    expect(normalizeRichTextMarkdown(typed, "content")).toBe(stored);
+    expect(markdownToRichTextNodes(stored, "content")).toEqual(
+      markdownToRichTextNodes(typed, "content"),
+    );
+  });
+
+  it.each([
     ["Para\n\n\nPara", 1],
     ["```\nx\n```\n\n\n\n```\ny\n```", 2],
     ["\nLeading", 1],

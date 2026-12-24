@@ -30,7 +30,8 @@ RUN pnpm --filter @will-be-done/api deploy --prod \
   --config.inject-workspace-packages=true --config.node-linker=hoisted /prod/api
 
 # Stage 2: Create Bun runtime image
-FROM oven/bun:1.3.14-alpine AS runner
+# Keep in sync with .bun-version.
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS runner
 WORKDIR /app
 
 COPY --from=builder /prod/api /app/apps/api

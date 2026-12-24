@@ -109,7 +109,13 @@ test("shows project emojis and status pills in task search on desktop and mobile
   );
   await completed.getByRole("checkbox").first().click();
   await page.getByRole("button", { name: "Week", exact: true }).click();
-  await page.getByRole("button", { name: "Edit column name" }).click();
+  // The collapsed column can slide the empty Month column under the pointer,
+  // which shows Month's actions too.
+  await page
+    .locator("[data-focus-column]")
+    .filter({ hasText: "Week" })
+    .getByRole("button", { name: "Edit column name" })
+    .click();
   const renameDialog = page.getByRole("dialog");
   await renameDialog.getByRole("textbox").fill("Blocked");
   await renameDialog.getByRole("button", { name: "Confirm" }).click();
