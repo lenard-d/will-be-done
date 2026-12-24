@@ -1,4 +1,4 @@
-import { expect, test } from "playwright/test";
+import { expect, test, type Page } from "playwright/test";
 import {
   createSpace,
   createTodayTask,
@@ -7,6 +7,19 @@ import {
   signupUser,
   uniqueE2EName,
 } from "./helpers";
+
+// The day view shows a task through its day placement; the other views show
+// the task card. Matching only the card of the target view keeps the test off
+// the previous view, which stays on screen for a moment after the URL changes.
+// There, D only removes the placement and the task comes back as "No date".
+const taskCard = (page: Page, view: string, title: string) =>
+  page
+    .locator(
+      view === "day"
+        ? '[data-focusable-key^="dailyEntry^^"]'
+        : '[data-focusable-key^="task^^"]',
+    )
+    .filter({ hasText: title });
 
 for (const deletion of ["KeyD", "Backspace", "menu"]) {
   for (const view of ["all-tasks", "project", "day"]) {
@@ -32,11 +45,8 @@ for (const deletion of ["KeyD", "Backspace", "menu"]) {
             ? /\/projects\/[^/]+$/
             : /\/dates\/[^/]+$/,
       );
-      const task = page
-        .locator(
-          '[data-focusable-key^="task^^"], [data-focusable-key^="dailyEntry^^"]',
-        )
-        .filter({ hasText: "Restore deleted task" });
+      const task = taskCard(page, view, "Restore deleted task");
+      await expect(task).toBeVisible();
       if (deletion !== "menu") {
         await task.click();
         await page.keyboard.press(deletion);
@@ -70,11 +80,7 @@ for (const view of ["all-tasks", "project", "day"]) {
     } else if (view === "project") {
       await page.getByRole("link", { name: /^Inbox(?:\s+\d+)?$/ }).click();
     }
-    const task = page
-      .locator(
-        '[data-focusable-key^="task^^"], [data-focusable-key^="dailyEntry^^"]',
-      )
-      .filter({ hasText: "Restore German keyboard deletion" });
+    const task = taskCard(page, view, "Restore German keyboard deletion");
     await expect(task).toBeVisible();
     await task.click();
     await page.keyboard.press("KeyD");
