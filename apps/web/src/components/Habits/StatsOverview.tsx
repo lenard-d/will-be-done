@@ -7,27 +7,36 @@ const STREAK_STRIP_DAYS = 14;
 
 const dayWord = (days: number) => (days === 1 ? "day" : "days");
 
-// The current streak with the last two weeks behind it and the distance to the
-// best streak. A day counts when it has a done task or a habit check-in.
+// The current streak and the best streak, with the last two weeks below them.
+// A day counts when it has a done task or a habit check-in.
 const StreakSummary = ({ stats }: { stats: HabitStats }) => {
   const { currentStreakDays: current, bestStreakDays: best } = stats;
   const recentDays = stats.last30Days.slice(-STREAK_STRIP_DAYS);
-  const progress = best === 0 ? 0 : Math.min(1, current / best);
 
   return (
     <div className="min-w-0">
-      <p className="flex items-center gap-1.5 text-[13px] text-content-tinted">
-        <Flame className="size-3.5 text-notice" aria-hidden="true" />
-        Current streak
-      </p>
-      <p className="mt-1.5 flex items-baseline gap-1.5 text-content">
-        <span className="text-[44px] leading-none font-semibold tabular-nums">
-          {current}
-        </span>
-        <span className="text-[17px] text-content-tinted">
-          {dayWord(current)}
-        </span>
-      </p>
+      <div className="flex max-w-md items-end justify-between gap-4">
+        <div>
+          <p className="flex items-center gap-1.5 text-[13px] text-content-tinted">
+            <Flame className="size-3.5 text-notice" aria-hidden="true" />
+            Current streak
+          </p>
+          <p className="mt-1.5 flex items-baseline gap-1.5 text-content">
+            <span className="text-[44px] leading-none font-semibold tabular-nums">
+              {current}
+            </span>
+            <span className="text-[17px] text-content-tinted">
+              {dayWord(current)}
+            </span>
+          </p>
+        </div>
+        <p className="text-right text-[13px] text-content-tinted">
+          Best streak
+          <span className="mt-0.5 block text-[17px] text-content tabular-nums">
+            {best} {dayWord(best)}
+          </span>
+        </p>
+      </div>
 
       <div
         className="mt-5 grid max-w-md gap-1"
@@ -54,28 +63,6 @@ const StreakSummary = ({ stats }: { stats: HabitStats }) => {
       >
         <span>2 weeks ago</span>
         <span>Today</span>
-      </div>
-
-      <div className="mt-5 max-w-md">
-        <div className="flex items-baseline justify-between text-[13px]">
-          <span className="text-content-tinted">Best streak</span>
-          <span className="tabular-nums text-content">
-            {best} {dayWord(best)}
-          </span>
-        </div>
-        <div
-          className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-tinted"
-          role="progressbar"
-          aria-label="Current streak compared with the best streak"
-          aria-valuemin={0}
-          aria-valuemax={best}
-          aria-valuenow={Math.min(current, best)}
-        >
-          <div
-            className="h-full rounded-full bg-accent"
-            style={{ width: `${progress * 100}%` }}
-          />
-        </div>
       </div>
     </div>
   );
