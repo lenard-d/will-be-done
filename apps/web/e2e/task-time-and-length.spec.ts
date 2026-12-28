@@ -39,7 +39,7 @@ test("sets time and length with the keyboard, as one undo step each", async ({
     .selectOption("90");
   await expect(cardTime(page, "Exercise sheet")).toHaveText("14:13·1 h 30 min");
   await expect(pageMeta(page)).toContainText(
-    "1 h 30 min left + 1 without length",
+    "1 h 30 min to do + 1 without length",
   );
 
   await page.keyboard.press("Escape");
@@ -123,7 +123,25 @@ test("shows what an agent planned and syncs an offline phone edit", async ({
   await expect(cardTime(page, "Review pull request")).toHaveText(
     "09:30·50 min",
   );
-  await expect(pageMeta(page)).toContainText("50 min left");
+  await expect(pageMeta(page)).toContainText("50 min to do");
+  // A long day still shows its whole length on a narrow phone.
+  await page.setViewportSize({ width: 360, height: 780 });
+  const longDay = await request.patch(`${tasksUrl}/${taskId}`, {
+    headers,
+    data: { durationMinutes: 635 },
+  });
+  expect(longDay.ok()).toBe(true);
+  await expect(pageMeta(page)).toContainText("10 h 35 min to do");
+  expect(
+    await pageMeta(page).evaluate(
+      (meta) => meta.scrollWidth <= meta.clientWidth,
+    ),
+  ).toBe(true);
+  await request.patch(`${tasksUrl}/${taskId}`, {
+    headers,
+    data: { durationMinutes: 50 },
+  });
+  await expect(pageMeta(page)).toContainText("50 min to do");
 
   const laptop = await browser.newContext();
   const second = await laptop.newPage();

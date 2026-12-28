@@ -2,7 +2,7 @@ import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import { dailyListTasksByState } from "@will-be-done/slices/space";
 import { formatTaskLength, sumTaskLengths } from "@/lib/taskLength";
 
-/** Adds "· 4 h 55 min left" to a day's meta line once a task has a length. */
+/** Adds "· 4 h 55 min to do" to a day's meta line once a task has a length. */
 export function DayWorkload({
   dailyListId,
   showMissing = false,
@@ -21,7 +21,7 @@ export function DayWorkload({
   return (
     <>
       {" "}
-      · {formatTaskLength(minutes)} left
+      · {formatTaskLength(minutes)} to do
       {showMissing && withoutLength > 0 && ` + ${withoutLength} without length`}
     </>
   );
