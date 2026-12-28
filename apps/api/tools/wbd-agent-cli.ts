@@ -23,7 +23,8 @@ Usage:
   wbd status|users|spaces [--json]
   wbd projects list|create|update ... [--space ID] [--json]
   wbd categories list|create ... [--space ID] [--json]
-  wbd tasks list|create|update|toggle|delete ... [--space ID] [--json]`);
+  wbd tasks list|create|update|toggle|delete ... [--space ID] [--json]
+  wbd note sync FILE [--dry-run] [--tick-done] [--space ID] [--json]`);
   process.exit(2);
 }
 
@@ -265,7 +266,12 @@ async function main() {
   }
 }
 
-void main().catch((error: unknown) => {
+async function note() {
+  const { runNoteCommand } = await import("./note-cli.ts");
+  output(await runNoteCommand(argv.slice(1)));
+}
+
+void (argv[0] === "note" ? note() : main()).catch((error: unknown) => {
   originalError(
     error instanceof Error ? (error.stack ?? error.message) : String(error),
   );
