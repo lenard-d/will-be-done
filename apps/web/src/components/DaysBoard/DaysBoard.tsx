@@ -20,7 +20,6 @@ import {
 import { cn } from "@/lib/utils.ts";
 import { buildFocusKey, useFocusStore } from "@/store/focusSlice.ts";
 import { PreloadedTaskComp } from "@/components/Task/Task.tsx";
-import { DayWorkload } from "@/components/DateView/DayWorkload.tsx";
 import { ResizableDivider } from "./ResizableDivider.tsx";
 import { NavPanel } from "./NavPanel.tsx";
 import { useCurrentDMY, useHiddenDays } from "./hooks.tsx";
@@ -90,12 +89,7 @@ const ColumnView = ({
       header={
         <ColumnTitle
           count={itemsForDisplay.length}
-          meta={
-            <>
-              {format(parseDMY(dailyList.date), "MMM d")}
-              <DayWorkload dailyListId={dailyList.id} />
-            </>
-          }
+          meta={format(parseDMY(dailyList.date), "MMM d")}
           isCurrent={isToday}
         >
           {format(parseDMY(dailyList.date), "EEEE")}

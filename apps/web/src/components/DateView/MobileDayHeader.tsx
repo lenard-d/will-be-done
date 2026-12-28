@@ -4,7 +4,6 @@ import { format, isSameDay } from "date-fns";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DatePickerPopover } from "@/components/Layout/DatePickerPopover";
-import { DayWorkload } from "./DayWorkload";
 import { TaskOptionsMenu } from "@/components/TaskHeader/TaskOptionsMenu";
 
 const stepClassName =
@@ -24,7 +23,6 @@ export function MobileDayHeader({
   previousDate,
   nextDate,
   today,
-  dailyListId,
 }: {
   title: string;
   spaceId: string;
@@ -32,7 +30,6 @@ export function MobileDayHeader({
   previousDate: Date;
   nextDate: Date;
   today: Date;
-  dailyListId: string | undefined;
 }) {
   const navigate = useNavigate();
   const dateId = useId();
@@ -90,21 +87,13 @@ export function MobileDayHeader({
         <p
           id={dateId}
           role="status"
-          className="flex overflow-hidden text-[13px] leading-[18px] tabular-nums text-content-secondary"
+          className="truncate text-[13px] leading-[18px] tabular-nums text-content-secondary"
         >
-          {/* On a narrow phone the date gets shorter, not the open work. */}
-          <span className="truncate">
-            {format(
-              selectedDate,
-              selectedDate.getFullYear() === today.getFullYear()
-                ? "EEE, MMM d"
-                : "EEE, MMM d, yyyy",
-            )}
-          </span>
-          {dailyListId && (
-            <span className="shrink-0 whitespace-pre">
-              <DayWorkload dailyListId={dailyListId} />
-            </span>
+          {format(
+            selectedDate,
+            selectedDate.getFullYear() === today.getFullYear()
+              ? "EEE, MMM d"
+              : "EEE, MMM d, yyyy",
           )}
         </p>
       </div>
