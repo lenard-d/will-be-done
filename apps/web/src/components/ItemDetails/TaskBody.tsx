@@ -27,7 +27,7 @@ import {
 } from "@will-be-done/slices/space";
 import { CheckboxComp, ChecklistItems } from "@/components/Checklist/Checklist";
 import { MoveModal } from "@/components/MoveTaskModel/MoveModel.tsx";
-import { CreatedByAgent } from "@/components/Task/AgentMark.tsx";
+import { CreatedByAgent } from "./CreatedByAgent.tsx";
 import { RepeatModal } from "@/components/RepeatModal/RepeatModal.tsx";
 import { TaskDatePicker } from "@/components/Task/TaskDatePicker.tsx";
 import { useDescriptionEditing, useTitleEditing } from "./hooks.ts";

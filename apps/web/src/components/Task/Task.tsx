@@ -26,7 +26,6 @@ import TextareaAutosize from "react-textarea-autosize";
 import { CheckboxComp, ChecklistItems } from "@/components/Checklist/Checklist";
 import { focusChecklistItem } from "@/components/Checklist/focus";
 import { TaskDropdownMenu } from "./DropdownMenu";
-import { AgentMark } from "./AgentMark";
 import {
   taskCardBodyClassName,
   taskCardClassName,
@@ -1483,10 +1482,6 @@ export const PreloadedTaskComp = ({
                 </>
               )}
               <div className="min-w-0 truncate">{section.title}</div>
-              {(isTask(item) || isTaskTemplate(item)) &&
-                item.createdByAgent && (
-                  <AgentMark agentId={item.createdByAgent} />
-                )}
             </div>
 
             {displayLastScheduleTime && isTask(item) && (

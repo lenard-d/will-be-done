@@ -51,12 +51,12 @@ async function createTaskAsAgent(page: Page, token: string, title: string) {
   expect(body.result?.isError, JSON.stringify(body)).not.toBe(true);
 }
 
-test("marks a task from an assistant and names it, also offline", async ({
+test("names the assistant that created a task in the details, also offline", async ({
   page,
   context,
 }) => {
   await signupUser(page);
-  const space = uniqueE2EName("Agent mark");
+  const space = uniqueE2EName("Created by agent");
   await createSpace(page, space);
   await openSpace(page, space);
   await createTodayTask(page, "Written by me");
@@ -65,18 +65,12 @@ test("marks a task from an assistant and names it, also offline", async ({
     await connectAgent(page, "Claude"),
     "Written by an agent",
   );
-
-  const agentTask = dailyTaskItem(page, "Written by an agent");
-  const mark = agentTask.getByRole("img", { name: "Created by Claude" });
-  await expect(mark).toBeVisible();
-  await expect(
-    dailyTaskItem(page, "Written by me").getByRole("img", {
-      name: /^Created by/,
-    }),
-  ).toHaveCount(0);
+  await expect(dailyTaskItem(page, "Written by an agent")).toBeVisible();
 
   await context.setOffline(true);
   await openTaskDetails(page, "Written by an agent");
   await expect(openDetailsPanel(page)).toContainText("by Claude");
-  await expect(mark).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openTaskDetails(page, "Written by me");
+  await expect(openDetailsPanel(page)).not.toContainText("by Claude");
 });
