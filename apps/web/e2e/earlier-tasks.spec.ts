@@ -109,6 +109,28 @@ test("a double click or a held key acts on one task only", async ({ page }) => {
   await expect(summary(page)).toHaveText("1 open from earlier days");
 });
 
+test("shows the actions of a row on hover and on keyboard focus only", async ({
+  page,
+}) => {
+  await signupUser(page);
+  const space = uniqueE2EName("Earlier quiet rows");
+  await createSpace(page, space);
+  await openSpace(page, space);
+  await planYesterday(page, ["Read chapter", "Pay rent"]);
+  await expect(earlierRow(page, "Read chapter")).toHaveCount(0);
+  await summary(page).click();
+
+  const actions = (title: string) =>
+    earlierRow(page, title).getByRole("button", { name: "Done" }).locator("..");
+  await expect(actions("Read chapter")).toHaveCSS("opacity", "0");
+  await earlierRow(page, "Read chapter").hover();
+  await expect(actions("Read chapter")).toHaveCSS("opacity", "1");
+  await earlierRow(page, "Pay rent")
+    .getByRole("button", { name: "Done" })
+    .focus();
+  await expect(actions("Pay rent")).toHaveCSS("opacity", "1");
+});
+
 test("withdraws the undo offer after another change", async ({ page }) => {
   await signupUser(page);
   const space = uniqueE2EName("Earlier undo");

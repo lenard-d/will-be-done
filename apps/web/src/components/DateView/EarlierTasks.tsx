@@ -32,7 +32,7 @@ import { replayHistory, subscribeToUndo, undoRevision } from "@/store/undo";
 const collapsedRowCount = 7;
 
 const actionClassName =
-  "flex h-11 cursor-pointer items-center rounded-md px-3 text-[13px] text-content-tinted outline-none transition-colors duration-75 hover:bg-surface-elevated hover:text-content focus-visible:ring-2 focus-visible:ring-accent sm:h-7 sm:px-2";
+  "flex h-11 cursor-pointer items-center rounded-md px-2.5 text-[13px] text-content-tinted outline-none transition-colors duration-75 hover:bg-surface-elevated hover:text-content focus-visible:ring-2 focus-visible:ring-accent sm:h-7 sm:px-2";
 
 const dayLabel = (date: Date, today: Date) => {
   if (differenceInCalendarDays(today, date) === 1) return "Yesterday";
@@ -141,24 +141,23 @@ export function EarlierTasks({ today }: { today: string }) {
         if (event.repeat && (event.key === "Enter" || event.key === " "))
           event.preventDefault();
       }}
-      className="mx-1 mb-3 rounded-lg ring-1 ring-ring"
+      className="mx-1 mb-1"
     >
-      <div className="flex flex-wrap items-center gap-x-1 px-1 py-0.5">
+      <div className="flex flex-wrap items-center gap-x-1">
         {tasks.length > 0 && (
           <button
             type="button"
             aria-expanded={isOpen}
             aria-controls={listId}
             onClick={() => setIsOpen(!isOpen)}
-            className="flex h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-[13px] text-content-tinted outline-none transition-colors duration-75 hover:text-content focus-visible:ring-2 focus-visible:ring-accent sm:h-9"
+            className="flex h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-content-tinted-2 outline-none transition-colors duration-75 hover:text-content focus-visible:ring-2 focus-visible:ring-accent sm:h-9"
           >
             <ChevronRight
-              className={cn("size-3.5 shrink-0", isOpen && "rotate-90")}
+              className={cn("size-4 shrink-0", isOpen && "rotate-90")}
               aria-hidden
             />
             <span className="truncate tabular-nums">
-              <span className="text-notice">{tasks.length}</span> open from
-              earlier days
+              {tasks.length} open from earlier days
             </span>
           </button>
         )}
@@ -178,8 +177,8 @@ export function EarlierTasks({ today }: { today: string }) {
       </div>
 
       {isOpen && tasks.length > 0 && (
-        <div id={listId} className="border-t border-ring pb-1">
-          <ul className="divide-y divide-ring">
+        <div id={listId} className="pb-3">
+          <ul>
             {visibleTasks.map((task, row) => (
               <EarlierTaskRow
                 key={task.item.id}
@@ -208,9 +207,9 @@ export function EarlierTasks({ today }: { today: string }) {
               />
             ))}
           </ul>
-          <div className="flex flex-wrap items-center gap-x-1 border-t border-ring px-1 pt-1">
+          <div className="flex flex-wrap items-center gap-x-1 pl-[26px]">
             {replacedRepeats > 0 && (
-              <p className="px-2 py-1 text-[12px] text-content-secondary">
+              <p className="px-2 py-1 text-[12px] text-content-tinted-2">
                 Not listed: {replacedRepeats} older{" "}
                 {replacedRepeats === 1 ? "copy" : "copies"} of repeating tasks
               </p>
@@ -261,16 +260,16 @@ const EarlierTaskRow = ({
   return (
     <li
       aria-labelledby={titleId}
-      className="flex flex-wrap items-center gap-x-2 px-3 py-1 sm:py-1.5"
+      className="group/earlier flex flex-wrap items-center gap-x-2 rounded-md py-1 pr-2 pl-[34px] hover:bg-surface-elevated"
     >
-      <div className="min-w-0 flex-1 basis-36">
+      <div className="min-w-0 flex-1 basis-32">
         <p
           id={titleId}
           className="text-sm leading-5 [overflow-wrap:anywhere] text-content"
         >
           {titleText(item.title) || "Untitled"}
         </p>
-        <p className="flex min-w-0 gap-1.5 text-[12px] leading-5 text-content-secondary">
+        <p className="flex min-w-0 gap-1.5 text-[12px] leading-5 text-content-tinted-2">
           {dailyList && (
             <Link
               to="/spaces/$spaceId/dates/$date"
@@ -285,7 +284,9 @@ const EarlierTaskRow = ({
           </span>
         </p>
       </div>
-      <div className="-mr-2 ml-auto flex shrink-0">
+      {/* Transparent and not hidden, so that Tab still reaches the buttons.
+          Touch screens have no hover and always show them. */}
+      <div className="-mr-2 ml-auto flex shrink-0 group-focus-within/earlier:opacity-100 group-hover/earlier:opacity-100 [@media(hover:hover)]:not-group-hover/earlier:not-group-focus-within/earlier:opacity-0">
         <button
           type="button"
           aria-describedby={titleId}
@@ -307,7 +308,7 @@ const EarlierTaskRow = ({
           data-earlier-task-today
           aria-describedby={titleId}
           onClick={onToday}
-          className={cn(actionClassName, "font-medium text-accent-text")}
+          className={actionClassName}
         >
           Today
         </button>
