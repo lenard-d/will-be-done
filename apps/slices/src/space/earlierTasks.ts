@@ -1,15 +1,25 @@
-import { selectFrom, v, type SelectorGenerator } from "@will-be-done/hyperdb";
+import {
+  selectFrom,
+  upsert,
+  v,
+  type SelectorGenerator,
+} from "@will-be-done/hyperdb";
+import { addDays } from "date-fns";
+import { generateJitteredKeyBetween } from "fractional-indexing-jittered";
 import { action, selector } from "../builders";
 import {
-  datedEntriesByDates,
+  dailyEntriesByDailyListId,
   dailyEntriesByTaskIds,
-  scheduleTask,
+  datedEntriesByDates,
 } from "./dailyEntries";
+import { createDailyListIfNotPresent } from "./dailyLists";
 import {
   projectSectionItemsForDisplay,
   type ItemForDisplay,
 } from "./projectSectionItems";
 import {
+  dailyEntriesTable,
+  dailyListsTable,
   scheduledTodoTasksTable,
   type DailyEntry,
   type ScheduledTodoTask,
@@ -36,11 +46,14 @@ export const earlierOpenTasks = selector({
   handler: function* earlierOpenTasks({
     today,
   }): SelectorGenerator<EarlierOpenTasks> {
+    // The index holds each day's midnight in the time zone it was written in.
+    // After a journey it can be off by hours, so read one day more and decide
+    // by the stored date.
     const scheduled = (yield* selectFrom(
       scheduledTodoTasksTable,
       "byScheduledAtId",
     )
-      .where((q) => q.lt("scheduledAt", parseDMY(today).getTime()))
+      .where((q) => q.lt("scheduledAt", addDays(parseDMY(today), 1).getTime()))
       .order("desc")) as ScheduledTodoTask[];
     if (scheduled.length === 0) return { tasks: [], replacedRepeats: 0 };
 
@@ -54,17 +67,30 @@ export const earlierOpenTasks = selector({
         entry,
       ]),
     );
+    const dailyListIds = [
+      ...new Set([...entryByTaskId.values()].map((entry) => entry.dailyListId)),
+    ];
+    const dailyLists =
+      dailyListIds.length === 0
+        ? []
+        : yield* selectFrom(dailyListsTable, "byId").where((q) =>
+            dailyListIds.map((id) => q.eq("id", id)),
+          );
+    const dateByListId = new Map(
+      dailyLists.map((list) => [list.id, list.date]),
+    );
     const todayEntries = yield* datedEntriesByDates({ dates: [today] });
     const seenTemplates = new Set(
       todayEntries.flatMap(({ task }) => task.templateId ?? []),
     );
 
-    const rows: { task: Task; entry: DailyEntry; scheduledAt: number }[] = [];
+    const rows: { task: Task; entry: DailyEntry; date: string }[] = [];
     let replacedRepeats = 0;
-    for (const { id, scheduledAt } of scheduled) {
+    for (const { id } of scheduled) {
       const task = taskById.get(id);
       const entry = entryByTaskId.get(id);
-      if (!task || !entry) continue;
+      const date = entry && dateByListId.get(entry.dailyListId);
+      if (!task || !entry || !date || date >= today) continue;
       if (task.templateId) {
         if (seenTemplates.has(task.templateId)) {
           replacedRepeats += 1;
@@ -72,11 +98,11 @@ export const earlierOpenTasks = selector({
         }
         seenTemplates.add(task.templateId);
       }
-      rows.push({ task, entry, scheduledAt });
+      rows.push({ task, entry, date });
     }
     rows.sort(
       (a, b) =>
-        b.scheduledAt - a.scheduledAt ||
+        b.date.localeCompare(a.date) ||
         (a.entry.orderToken < b.entry.orderToken ? -1 : 1),
     );
 
@@ -96,10 +122,30 @@ export const moveOpenTasksToDay = action({
     const taskById = new Map(
       (yield* tasksByIds({ ids: taskIds })).map((task) => [task.id, task]),
     );
-    for (const taskId of taskIds) {
-      // Another device may have finished or deleted a task in the meantime.
-      if (taskById.get(taskId)?.state !== "todo") continue;
-      yield* scheduleTask({ taskId, date, position: "append" });
-    }
+    const entryByTaskId = new Map(
+      (yield* dailyEntriesByTaskIds({ taskIds })).map((entry) => [
+        entry.taskId,
+        entry,
+      ]),
+    );
+    // Another device may have finished, deleted or unscheduled a task in the
+    // meantime. That decision stays.
+    const openEntries = taskIds.flatMap((id) =>
+      taskById.get(id)?.state === "todo" ? (entryByTaskId.get(id) ?? []) : [],
+    );
+    if (openEntries.length === 0) return;
+
+    const dailyList = yield* createDailyListIfNotPresent({ date });
+    const dayEntries = yield* dailyEntriesByDailyListId({
+      dailyListId: dailyList.id,
+    });
+    let orderToken = dayEntries.at(-1)?.orderToken ?? null;
+    const moved = openEntries.map((entry) => {
+      orderToken = generateJitteredKeyBetween(orderToken, null);
+      return { ...entry, dailyListId: dailyList.id, orderToken };
+    });
+    // One write: day counts are recounted after each write, so one write per
+    // task takes seconds for a long list.
+    yield* upsert(dailyEntriesTable, moved);
   },
 });

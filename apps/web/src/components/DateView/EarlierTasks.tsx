@@ -52,6 +52,7 @@ const useUndoOffer = () => {
   );
   return {
     label: offer?.revision === revision ? offer?.label : undefined,
+    revision: () => undoRevision(db),
     show: (label: string) => setOffer({ label, revision: undoRevision(db) }),
     undo: () => {
       setOffer(undefined);
@@ -102,8 +103,11 @@ export function EarlierTasks({ today }: { today: string }) {
     change: () => Promise<unknown>,
   ) => {
     focusRowAfterChange.current = row;
+    const before = undoOffer.revision();
     await change();
-    undoOffer.show(label);
+    // No step was recorded when another device was faster; "Undo" would then
+    // take back an older change.
+    if (undoOffer.revision() !== before) undoOffer.show(label);
   };
 
   const moveToToday = (moved: ItemForDisplay[], row: number) =>
@@ -128,6 +132,15 @@ export function EarlierTasks({ today }: { today: string }) {
       aria-label="Earlier days"
       // Keys pressed here must not act on the task card selected below.
       data-disable-task-shortcuts
+      // The next task moves under the pointer, or gets the focus, after each
+      // action. A double click or a held key must not act on that task too.
+      onClickCapture={(event) => {
+        if (event.detail > 1) event.stopPropagation();
+      }}
+      onKeyDown={(event) => {
+        if (event.repeat && (event.key === "Enter" || event.key === " "))
+          event.preventDefault();
+      }}
       className="mx-1 mb-3 rounded-lg ring-1 ring-ring"
     >
       <div className="flex flex-wrap items-center gap-x-1 px-1 py-0.5">

@@ -85,7 +85,9 @@ export const replayHistory = (db: SubscribableDB, direction: "undo" | "redo") =>
       if (undoing) manager.dropUndo();
       else manager.dropRedo();
       if (!(error instanceof UndoConflictError)) console.error(error);
-      toast(`Couldn't ${direction}: it was changed on another device or tab`);
+      toast(
+        `Nothing was ${undoing ? "undone" : "redone"}: it was changed on another device or tab`,
+      );
       return undefined;
     }
 

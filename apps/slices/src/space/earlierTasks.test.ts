@@ -8,7 +8,13 @@ import {
 } from "@will-be-done/hyperdb";
 import { BptreeInmemDriver } from "@will-be-done/hyperdb/drivers/inmemory";
 import { dbIdTrait } from "../traits";
-import { dailyEntryDateOfTask, scheduleTask } from "./dailyEntries";
+import {
+  dailyEntryDateOfTask,
+  datedEntriesByDates,
+  removeFromDailyList,
+  scheduleTask,
+  setDailyEntryTime,
+} from "./dailyEntries";
 import { earlierOpenTasks, moveOpenTasksToDay } from "./earlierTasks";
 import { registeredSpaceSyncableTables } from "./syncMap";
 import {
@@ -140,6 +146,19 @@ describe("earlierOpenTasks", () => {
   });
 });
 
+it("goes by the date, not by the midnight of the time zone it was planned in", () => {
+  const home = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Berlin";
+    const db = createDB({ yesterday: "2026-03-09", today });
+    process.env.TZ = "America/New_York";
+    expect(read(db).ids).toEqual(["yesterday"]);
+  } finally {
+    if (home === undefined) delete process.env.TZ;
+    else process.env.TZ = home;
+  }
+});
+
 describe("moveOpenTasksToDay", () => {
   it("moves the open tasks and leaves a task finished elsewhere on its day", () => {
     const db = createDB({
@@ -161,5 +180,44 @@ describe("moveOpenTasksToDay", () => {
     expect(dayOf(db, "a")).toBe(today);
     expect(dayOf(db, "b")).toBe(today);
     expect(dayOf(db, "finished")).toBe("2026-03-09");
+  });
+
+  it("appends to the day in the given order and keeps the times", () => {
+    const db = createDB({
+      planned: today,
+      a: "2026-03-08",
+      b: "2026-03-09",
+    });
+    syncDispatch(db, setDailyEntryTime({ taskId: "a", time: "14:00" }));
+
+    syncDispatch(db, moveOpenTasksToDay({ taskIds: ["b", "a"], date: today }));
+
+    const entries = selectSync(db, {
+      selector: datedEntriesByDates,
+      args: { dates: [today] },
+    }).map(({ entry }) => [entry.taskId, entry.time]);
+    expect(entries).toEqual([
+      ["planned", undefined],
+      ["b", undefined],
+      ["a", "14:00"],
+    ]);
+  });
+
+  it("leaves a task unscheduled that another device removed from its day", () => {
+    const db = createDB({ a: "2026-03-08", removed: "2026-03-09" });
+    syncDispatch(db, removeFromDailyList({ taskId: "removed" }));
+
+    syncDispatch(
+      db,
+      moveOpenTasksToDay({ taskIds: ["removed", "a"], date: today }),
+    );
+
+    expect(dayOf(db, "a")).toBe(today);
+    expect(
+      selectSync(db, {
+        selector: dailyEntryDateOfTask,
+        args: { taskId: "removed" },
+      }),
+    ).toBeUndefined();
   });
 });

@@ -81,6 +81,34 @@ test("plans yesterday's open tasks with the keyboard and undoes the last step", 
   await expect(stashTaskItem(page, "Book dentist")).toHaveCount(1);
 });
 
+test("a double click or a held key acts on one task only", async ({ page }) => {
+  await signupUser(page);
+  const space = uniqueE2EName("Earlier double click");
+  await createSpace(page, space);
+  await openSpace(page, space);
+  await planYesterday(page, ["Read chapter", "Pay rent", "Book dentist"]);
+  await summary(page).click();
+
+  await earlierRow(page, "Read chapter")
+    .getByRole("button", { name: "Done" })
+    .dblclick({ delay: 30 });
+  await expect(earlierRow(page, "Read chapter")).toHaveCount(0);
+
+  await earlierRow(page, "Pay rent")
+    .getByRole("button", { name: "Today" })
+    .focus();
+  await page.keyboard.down("Enter");
+  await expect(
+    earlierRow(page, "Book dentist").getByRole("button", { name: "Today" }),
+  ).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+
+  await expect(dailyTaskItem(page, "Pay rent")).toBeVisible();
+  await page.reload();
+  await expect(summary(page)).toHaveText("1 open from earlier days");
+});
+
 test("withdraws the undo offer after another change", async ({ page }) => {
   await signupUser(page);
   const space = uniqueE2EName("Earlier undo");
