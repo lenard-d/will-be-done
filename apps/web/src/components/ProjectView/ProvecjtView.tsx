@@ -47,7 +47,6 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { create } from "zustand";
 import { startOfDay } from "date-fns";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { TaskCounts } from "@/components/Sidebar/SidebarProjectItem.tsx";
 import { sidebarRowClassName } from "@/components/Sidebar/sidebarStyles.ts";
 
 const MIN_PROJECTS_LIST_WIDTH = 240;
@@ -128,15 +127,11 @@ const DropProjectIndicator = function DropProjectIndicatorComp({
 
 const ProjectItem = function ProjectItemComp({
   project,
-  notDoneTasksCount,
-  overdueTasksCount,
   // onProjectClick,
   isSelected,
   projectLink: ProjectLink,
 }: {
   project: Project;
-  notDoneTasksCount: number;
-  overdueTasksCount: number;
   // onProjectClick: (projectId: string) => void;
   isSelected: boolean;
   projectLink: React.ComponentType<
@@ -405,17 +400,6 @@ const ProjectItem = function ProjectItemComp({
           {project.title}
         </ProjectLink>
 
-        <div
-          className={cn(
-            !project.isInbox && "group-hover:hidden group-focus-within:hidden",
-          )}
-        >
-          <TaskCounts
-            notDoneCount={notDoneTasksCount}
-            overdueCount={overdueTasksCount}
-          />
-        </div>
-
         {!project.isInbox && (
           <div className="hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
             <button
@@ -559,25 +543,19 @@ export const ProjectView = ({
           <ProjectItem
             projectLink={projectLink}
             project={inboxProject.project}
-            notDoneTasksCount={inboxProject.notDoneCount}
-            overdueTasksCount={inboxProject.overdueCount}
             isSelected={
               selectedProjectId === "inbox" ||
               selectedProjectId === inboxProject.project.id
             }
           />
-          {projectsWithoutInbox.map(
-            ({ project, notDoneCount, overdueCount }) => (
-              <ProjectItem
-                projectLink={projectLink}
-                key={project.id}
-                project={project}
-                notDoneTasksCount={notDoneCount}
-                overdueTasksCount={overdueCount}
-                isSelected={selectedProjectId === project.id}
-              />
-            ),
-          )}
+          {projectsWithoutInbox.map(({ project }) => (
+            <ProjectItem
+              projectLink={projectLink}
+              key={project.id}
+              project={project}
+              isSelected={selectedProjectId === project.id}
+            />
+          ))}
         </div>
       </div>
     </div>
