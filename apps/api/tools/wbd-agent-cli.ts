@@ -20,11 +20,11 @@ function fail(message: string): never {
 function usage(): never {
   originalError(`will-be-done agent CLI
 Usage:
+  wbd note sync FILE [--dry-run] [--tick-done] [--space ID] [--json]
   wbd status|users|spaces [--json]
   wbd projects list|create|update ... [--space ID] [--json]
   wbd categories list|create ... [--space ID] [--json]
-  wbd tasks list|create|update|toggle|delete ... [--space ID] [--json]
-  wbd note sync FILE [--dry-run] [--tick-done] [--space ID] [--json]`);
+  wbd tasks list|create|update|toggle|delete ... [--space ID] [--json]`);
   process.exit(2);
 }
 
