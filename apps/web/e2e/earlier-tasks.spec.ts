@@ -57,6 +57,8 @@ test("plans yesterday's open tasks with the keyboard and undoes the last step", 
   await earlierRow(page, "Pay rent")
     .getByRole("button", { name: "Done" })
     .focus();
+  await page.keyboard.press("KeyD");
+  await expect(dailyTaskItem(page, "Today only")).toBeVisible();
   await page.keyboard.press("Space");
   await expect(earlierRow(page, "Pay rent")).toHaveCount(0);
   await expect(earlierDays(page).getByRole("status")).toHaveText(

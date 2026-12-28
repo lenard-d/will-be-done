@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type KeyboardEvent,
 } from "react";
 import { Link } from "@tanstack/react-router";
 import { differenceInCalendarDays, format } from "date-fns";
@@ -120,12 +119,6 @@ export function EarlierTasks({ today }: { today: string }) {
         ),
     );
 
-  // Enter and Space press the focused button here. Without this, the global
-  // task shortcuts would also apply them to the selected task card.
-  const keepButtonKeys = (event: KeyboardEvent) => {
-    if (event.key === "Enter" || event.key === " ") event.stopPropagation();
-  };
-
   const visibleTasks = showsAll ? tasks : tasks.slice(0, collapsedRowCount);
   const hiddenCount = tasks.length - visibleTasks.length;
 
@@ -133,7 +126,8 @@ export function EarlierTasks({ today }: { today: string }) {
     <section
       ref={sectionRef}
       aria-label="Earlier days"
-      onKeyDown={keepButtonKeys}
+      // Keys pressed here must not act on the task card selected below.
+      data-disable-task-shortcuts
       className="mx-1 mb-3 rounded-lg ring-1 ring-ring"
     >
       <div className="flex flex-wrap items-center gap-x-1 px-1 py-0.5">
