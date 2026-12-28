@@ -49,6 +49,7 @@ import {
   appById,
   appDeleteModel,
   appHandleDrop,
+  applyQuickEntry,
   Item,
   ListItem,
   listItemByIdOrDefault,
@@ -106,6 +107,8 @@ import { useCurrentDate } from "../DaysBoard/hooks";
 import { format, startOfDay } from "date-fns";
 import { TaskTimeMeta } from "./TaskTimeMeta";
 import { TaskDatePicker } from "./TaskDatePicker";
+import { QuickEntryPreview } from "./QuickEntryPreview";
+import { useQuickEntry } from "./useQuickEntry";
 import { RepeatModal } from "@/components/RepeatModal/RepeatModal";
 import {
   useItemDetailsEditRequest,
@@ -279,6 +282,12 @@ export const PreloadedTaskComp = ({
   } = useDebouncedPersistedDraft({
     value: taskTitle,
     persist: persistTaskTitle,
+  });
+  const quickEntry = useQuickEntry({
+    isEditing: isEditing && isTask(item),
+    text: editingTitle,
+    today: date,
+    plannedDay: lastScheduleTime,
   });
 
   const handleTick = useCallback(() => {
@@ -1195,6 +1204,12 @@ export const PreloadedTaskComp = ({
       e.preventDefault();
       e.stopPropagation();
 
+      if (e.key === "Escape" && quickEntry.entry) {
+        quickEntry.keepAsText();
+        return;
+      }
+      const recognized = quickEntry.entry;
+
       const textarea = e.currentTarget;
       const submittedTitle = textarea.value;
       await finishTitleSave();
@@ -1220,9 +1235,37 @@ export const PreloadedTaskComp = ({
         }
       }
 
+      const [upKey, downKey] = getDOMSiblings(focusableItemKey);
+      if (recognized) {
+        await dispatch(
+          applyQuickEntry({
+            ...recognized,
+            taskId,
+            title: titleMarkdown(recognized.title),
+          }),
+        );
+        setEditingTitle(recognized.title);
+      }
+
       useFocusStore.getState().resetEdit();
       textarea.blur();
       ref.current?.focus();
+      if (!recognized) return;
+
+      // The card can leave this list for another day. Then the keyboard
+      // continues at its neighbor, once the lists have rendered.
+      setTimeout(() => {
+        const focusStore = useFocusStore.getState();
+        if (
+          focusStore.focusItemKey !== focusableItemKey ||
+          document.querySelector(`[data-focusable-key="${focusableItemKey}"]`)
+        )
+          return;
+        const neighborKey = downKey ?? upKey;
+        if (neighborKey) focusStore.focusByKey(neighborKey);
+        else focusStore.resetFocus();
+      }, 0);
+      await waitForLocalPersistence(db);
     }
   };
 
@@ -1453,6 +1496,13 @@ export const PreloadedTaskComp = ({
                 </div>
               )}
             </div>
+            {quickEntry.entry && (
+              <QuickEntryPreview
+                entry={quickEntry.entry}
+                today={date}
+                onKeepAsText={quickEntry.keepAsText}
+              />
+            )}
             {(isTask(item) || isTaskTemplate(item)) && (
               <ChecklistItems
                 hasChecklistItems={hasCheclistItems}

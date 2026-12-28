@@ -29,6 +29,7 @@ export * from "./projectTree";
 export * from "./taskStats";
 export * from "./dailyLists";
 export * from "./dailyEntries";
+export * from "./quickEntry";
 export * from "./stashEntries";
 export * from "./checklistItems";
 export * from "./habits";
