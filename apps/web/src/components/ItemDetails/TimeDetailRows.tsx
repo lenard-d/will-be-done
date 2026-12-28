@@ -7,7 +7,7 @@ import { useItemDetailsEditRequest } from "./ItemDetailsStore.ts";
 import { DetailRow } from "./shared.tsx";
 
 const fieldClassName =
-  "-mr-1 min-h-7 cursor-pointer rounded bg-transparent px-1 text-right transition-colors hover:bg-task-panel-hover focus:outline-none focus-visible:ring-1 focus-visible:ring-accent";
+  "-mr-1 min-h-6 cursor-pointer rounded bg-transparent px-1 text-right transition-colors hover:bg-task-panel-hover focus:outline-none focus-visible:ring-1 focus-visible:ring-accent";
 
 /** Planned time and expected length of a task or a repeating task. */
 export function TimeDetailRows({

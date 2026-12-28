@@ -31,11 +31,7 @@ export function TaskTimeMeta({
       data-testid="task-time"
       className="flex shrink-0 items-center gap-1 tabular-nums"
     >
-      {time != null && (
-        <time dateTime={time} className="font-medium text-content-tinted">
-          {time}
-        </time>
-      )}
+      {time != null && <time dateTime={time}>{time}</time>}
       {time != null && length != null && <span aria-hidden>·</span>}
       {length != null && <span>{formatTaskLength(length)}</span>}
     </span>
