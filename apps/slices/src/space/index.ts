@@ -43,6 +43,7 @@ export * from "./mindmaps";
 export * from "./mindmapTopics";
 export * from "./search";
 export * from "./quickEntry";
+export * from "./quickEntryText";
 export * from "./creatorBackfill";
 export * from "./backup";
 export * from "./importer/ticktick";

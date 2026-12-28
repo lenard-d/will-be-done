@@ -1,9 +1,5 @@
 import { addDays, addYears, isValid, startOfDay } from "date-fns";
-import {
-  getDMY,
-  isValidTaskTime,
-  maxTaskDurationMinutes,
-} from "@will-be-done/slices/space";
+import { getDMY, isValidTaskTime, maxTaskDurationMinutes } from "./utils";
 
 /** What the end of a typed title says about its day, time and length. */
 export type QuickEntry = {

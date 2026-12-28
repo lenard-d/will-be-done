@@ -49,7 +49,11 @@ test("plans a new task from its title and undoes it in one step", async ({
 
   await page.getByRole("link", { name: "Next day" }).click();
   const planned = dailyTaskItem(page, "Sheet 9");
-  await expect(planned.getByTestId("task-time")).toHaveText("14:00·1 h 30 min");
+  await expect(planned.getByTestId("task-time")).toHaveText("14:00");
+  await planned.click();
+  await page.keyboard.press("KeyV");
+  await expect(page.getByLabel("Length", { exact: true })).toHaveValue("90");
+  await page.keyboard.press("Escape");
 
   // The other device gets the finished task, not the typed text.
   const otherContext = await browser.newContext();
@@ -59,7 +63,7 @@ test("plans a new task from its title and undoes it in one step", async ({
   await other.getByRole("link", { name: "Next day" }).click();
   await expect(
     dailyTaskItem(other, "Sheet 9").getByTestId("task-time"),
-  ).toHaveText("14:00·1 h 30 min");
+  ).toHaveText("14:00");
   await otherContext.close();
 
   await planned.click();

@@ -1,8 +1,7 @@
 import { format, isSameYear } from "date-fns";
 import { CalendarIcon, Clock, Hourglass } from "lucide-react";
-import { getDMY, parseDMY } from "@will-be-done/slices/space";
+import { getDMY, parseDMY, type QuickEntry } from "@will-be-done/slices/space";
 import { formatTaskLength } from "@/lib/taskLength";
-import type { QuickEntry } from "@/lib/quickEntry";
 
 const formatDay = (date: string, today: Date) => {
   const day = parseDMY(date);

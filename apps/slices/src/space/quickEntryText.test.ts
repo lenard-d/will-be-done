@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseQuickEntry } from "./quickEntry";
+import { parseQuickEntry } from "./quickEntryText";
 
 // A Wednesday, late in the year, so short dates cross into the next year.
 const now = new Date(2026, 11, 30, 22, 15);

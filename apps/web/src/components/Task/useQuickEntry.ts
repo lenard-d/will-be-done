@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { getDMY } from "@will-be-done/slices/space";
-import { parseQuickEntry, type QuickEntry } from "@/lib/quickEntry";
+import {
+  getDMY,
+  parseQuickEntry,
+  type QuickEntry,
+} from "@will-be-done/slices/space";
 
 /**
  * Reads day, time and length from the title of a new task while it is typed.
