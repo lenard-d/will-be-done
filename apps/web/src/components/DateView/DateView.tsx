@@ -126,7 +126,6 @@ const SingleDayColumn = ({
               lastScheduleTime={displayData.lastScheduleTime}
               hasCheclistItems={displayData.hasChecklist}
               alwaysShowProject
-              displayLastScheduleTime
             />
           )}
         </SortedTaskList>
@@ -142,7 +141,6 @@ const SingleDayColumn = ({
               lastScheduleTime={displayData.lastScheduleTime}
               hasCheclistItems={displayData.hasChecklist}
               alwaysShowProject
-              displayLastScheduleTime
             />
           )}
         </SortedTaskList>
