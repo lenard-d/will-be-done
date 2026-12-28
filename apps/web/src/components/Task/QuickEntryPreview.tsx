@@ -1,5 +1,4 @@
 import { format, isSameYear } from "date-fns";
-import { CalendarIcon, Clock, Hourglass } from "lucide-react";
 import { getDMY, parseDMY, type QuickEntry } from "@will-be-done/slices/space";
 import { formatTaskLength } from "@/lib/taskLength";
 
@@ -12,8 +11,6 @@ const formatDay = (date: string, today: Date) => {
   return date === getDMY(today) ? `Today, ${label}` : label;
 };
 
-const partClassName = "flex shrink-0 items-center gap-1 text-content";
-
 /** Shows what Enter will save, before anything changes. */
 export function QuickEntryPreview({
   entry,
@@ -24,32 +21,21 @@ export function QuickEntryPreview({
   today: Date;
   onKeepAsText: () => void;
 }) {
+  const parts = [
+    entry.date && formatDay(entry.date, today),
+    entry.time,
+    entry.durationMinutes && formatTaskLength(entry.durationMinutes),
+  ].filter(Boolean);
+
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-[38px] pr-3 text-xs text-content-tinted tabular-nums">
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 pl-[38px] pr-3 text-xs text-content-tinted tabular-nums">
       <div
         role="status"
         aria-label="Quick entry"
-        className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+        className="flex min-w-0 max-w-full"
       >
-        <span className="max-w-full truncate">{entry.title}</span>
-        {entry.date !== undefined && (
-          <span className={partClassName}>
-            <CalendarIcon className="size-3" aria-hidden />
-            {formatDay(entry.date, today)}
-          </span>
-        )}
-        {entry.time !== undefined && (
-          <span className={partClassName}>
-            <Clock className="size-3" aria-hidden />
-            {entry.time}
-          </span>
-        )}
-        {entry.durationMinutes !== undefined && (
-          <span className={partClassName}>
-            <Hourglass className="size-3" aria-hidden />
-            {formatTaskLength(entry.durationMinutes)}
-          </span>
-        )}
+        <span className="truncate">{entry.title}</span>
+        <span className="shrink-0 whitespace-pre"> · {parts.join(" · ")}</span>
       </div>
       <button
         type="button"
