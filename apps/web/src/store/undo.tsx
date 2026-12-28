@@ -135,3 +135,14 @@ export const restoreSpaceBackup = async (
     manager.clearRedo();
   });
 };
+
+/**
+ * Changes whenever this tab records, undoes or redoes a step. A view that
+ * offers "Undo" for its own change can compare it to hide the offer as soon
+ * as undo would replay another step.
+ */
+export const undoRevision = (db: SubscribableDB) =>
+  histories.get(db)?.manager.getRevision();
+
+export const subscribeToUndo = (db: SubscribableDB, listener: () => void) =>
+  histories.get(db)?.manager.subscribe(listener) ?? (() => undefined);
