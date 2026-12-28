@@ -26,6 +26,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { CheckboxComp, ChecklistItems } from "@/components/Checklist/Checklist";
 import { focusChecklistItem } from "@/components/Checklist/focus";
 import { TaskDropdownMenu } from "./DropdownMenu";
+import { AgentMark } from "./AgentMark";
 import {
   taskCardBodyClassName,
   taskCardClassName,
@@ -104,7 +105,6 @@ import {
 
 import { useCurrentDate } from "../DaysBoard/hooks";
 import { format, startOfDay } from "date-fns";
-import { AgentMark } from "./AgentMark";
 import { TaskDatePicker } from "./TaskDatePicker";
 import { RepeatModal } from "@/components/RepeatModal/RepeatModal";
 import {

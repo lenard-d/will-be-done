@@ -13,6 +13,7 @@ import {
   updateTemplate,
 } from "@will-be-done/slices/space";
 import { MoveModal } from "@/components/MoveTaskModel/MoveModel.tsx";
+import { CreatedByAgent } from "@/components/Task/AgentMark.tsx";
 import { RepeatModal } from "@/components/RepeatModal/RepeatModal.tsx";
 import { useDescriptionEditing, useTitleEditing } from "./hooks.ts";
 import {
@@ -25,7 +26,6 @@ import {
 } from "./shared.tsx";
 import { SquareCheckboxIcon } from "@/components/ui/icons.tsx";
 import { ChecklistItems } from "@/components/Checklist/Checklist";
-import { CreatedByAgent } from "@/components/Task/AgentMark.tsx";
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";

@@ -27,6 +27,7 @@ import {
 } from "@will-be-done/slices/space";
 import { CheckboxComp, ChecklistItems } from "@/components/Checklist/Checklist";
 import { MoveModal } from "@/components/MoveTaskModel/MoveModel.tsx";
+import { CreatedByAgent } from "@/components/Task/AgentMark.tsx";
 import { RepeatModal } from "@/components/RepeatModal/RepeatModal.tsx";
 import { TaskDatePicker } from "@/components/Task/TaskDatePicker.tsx";
 import { useDescriptionEditing, useTitleEditing } from "./hooks.ts";
@@ -38,7 +39,6 @@ import {
   SectionDetailRow,
   EditableDescription,
 } from "./shared.tsx";
-import { CreatedByAgent } from "@/components/Task/AgentMark.tsx";
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
