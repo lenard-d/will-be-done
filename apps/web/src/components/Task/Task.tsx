@@ -133,6 +133,11 @@ export const DropTaskIndicator = ({
   );
 };
 
+// Every new project starts with a "Week" section, and the inbox section has the
+// name of its project. Inside a project, the list heading names the section.
+const sectionSaysMore = (section: ProjectSection, project: Project) =>
+  section.title !== "Week" && section.title !== project.title;
+
 const getFocusKeyForColumnMoveTarget = (
   targetModelId: string,
   sourceModelType: ListItemType,
@@ -1476,12 +1481,16 @@ export const PreloadedTaskComp = ({
                     </span>
                     <span className="truncate">{project.title}</span>
                   </button>
-                  <span aria-hidden className="shrink-0 opacity-60">
-                    /
-                  </span>
+                  {sectionSaysMore(section, project) && (
+                    <>
+                      <span aria-hidden className="shrink-0 opacity-60">
+                        /
+                      </span>
+                      <div className="min-w-0 truncate">{section.title}</div>
+                    </>
+                  )}
                 </>
               )}
-              <div className="min-w-0 truncate">{section.title}</div>
             </div>
 
             {displayLastScheduleTime && isTask(item) && (
