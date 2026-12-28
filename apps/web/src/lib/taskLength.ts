@@ -10,16 +10,3 @@ export function formatTaskLength(minutes: number): string {
   if (hours === 0) return `${rest} min`;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
-
-type TaskWithLength = { durationMinutes?: number | null };
-
-/** Total length of the tasks, and how many of them have no length. */
-export function sumTaskLengths(tasks: readonly TaskWithLength[]) {
-  let minutes = 0;
-  let withoutLength = 0;
-  for (const { durationMinutes } of tasks) {
-    if (durationMinutes == null) withoutLength += 1;
-    else minutes += durationMinutes;
-  }
-  return { minutes, withoutLength };
-}

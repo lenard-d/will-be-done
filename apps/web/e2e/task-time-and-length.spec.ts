@@ -13,8 +13,6 @@ import {
 
 const cardTime = (page: Page, title: string) =>
   dailyTaskItem(page, title).getByTestId("task-time");
-const pageMeta = (page: Page) =>
-  page.locator("header[data-command-palette-swipe-region]").getByRole("status");
 
 test("sets time and length with the keyboard, as one undo step each", async ({
   page,
@@ -34,18 +32,19 @@ test("sets time and length with the keyboard, as one undo step each", async ({
   await page.keyboard.type("0213PM");
   await expect(cardTime(page, "Exercise sheet")).toHaveText("14:13");
 
-  await openDetailsPanel(page)
-    .getByLabel("Length", { exact: true })
-    .selectOption("90");
-  await expect(cardTime(page, "Exercise sheet")).toHaveText("14:13·1 h 30 min");
-  await expect(pageMeta(page)).toContainText(
-    "1 h 30 min to do + 1 without length",
-  );
+  const length = openDetailsPanel(page).getByLabel("Length", { exact: true });
+  await length.selectOption("90");
+  await expect(length).toHaveValue("90");
+  // The card stays calm: the length is only in the details.
+  await expect(card).not.toContainText("1 h 30 min");
 
   await page.keyboard.press("Escape");
   await expect(card).toBeFocused();
   await page.keyboard.press("ControlOrMeta+KeyZ");
   await expect(cardTime(page, "Exercise sheet")).toHaveText("14:13");
+  await page.keyboard.press("KeyV");
+  await expect(length).toHaveValue("");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+KeyZ");
   await expect(cardTime(page, "Exercise sheet")).toHaveCount(0);
 });
@@ -120,36 +119,13 @@ test("shows what an agent planned and syncs an offline phone edit", async ({
     data: { date, time: "09:30" },
   });
   expect(planned.ok()).toBe(true);
-  await expect(cardTime(page, "Review pull request")).toHaveText(
-    "09:30·50 min",
-  );
-  await expect(pageMeta(page)).toContainText("50 min to do");
-  // A long day still shows its whole length on a narrow phone.
-  await page.setViewportSize({ width: 360, height: 780 });
-  const longDay = await request.patch(`${tasksUrl}/${taskId}`, {
-    headers,
-    data: { durationMinutes: 635 },
-  });
-  expect(longDay.ok()).toBe(true);
-  await expect(pageMeta(page)).toContainText("10 h 35 min to do");
-  expect(
-    await pageMeta(page).evaluate(
-      (meta) => meta.scrollWidth <= meta.clientWidth,
-    ),
-  ).toBe(true);
-  await request.patch(`${tasksUrl}/${taskId}`, {
-    headers,
-    data: { durationMinutes: 50 },
-  });
-  await expect(pageMeta(page)).toContainText("50 min to do");
+  await expect(cardTime(page, "Review pull request")).toHaveText("09:30");
 
   const laptop = await browser.newContext();
   const second = await laptop.newPage();
   await signInUser(second, user);
   await openSpace(second, space);
-  await expect(cardTime(second, "Review pull request")).toHaveText(
-    "09:30·50 min",
-  );
+  await expect(cardTime(second, "Review pull request")).toHaveText("09:30");
 
   await openTaskDetails(page, "Review pull request");
   const length = page.getByLabel("Length", { exact: true });
@@ -158,15 +134,14 @@ test("shows what an agent planned and syncs an offline phone edit", async ({
   await length.selectOption("30");
   await page.getByLabel("Time", { exact: true }).fill("18:00");
   await page.getByRole("button", { name: "Back" }).tap();
-  await expect(cardTime(page, "Review pull request")).toHaveText(
-    "18:00·30 min",
-  );
+  await expect(cardTime(page, "Review pull request")).toHaveText("18:00");
 
+  await openTaskDetails(second, "Review pull request");
   await phone.setOffline(false);
-  await expect(cardTime(second, "Review pull request")).toHaveText(
-    "18:00·30 min",
-    { timeout: 20_000 },
-  );
+  await expect(cardTime(second, "Review pull request")).toHaveText("18:00", {
+    timeout: 20_000,
+  });
+  await expect(second.getByLabel("Length", { exact: true })).toHaveValue("30");
   await phone.close();
   await laptop.close();
 });
