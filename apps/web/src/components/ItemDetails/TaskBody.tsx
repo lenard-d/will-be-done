@@ -38,6 +38,7 @@ import {
   SectionDetailRow,
   EditableDescription,
 } from "./shared.tsx";
+import { CreatedByAgent } from "@/components/Task/AgentMark.tsx";
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
@@ -281,6 +282,9 @@ export function TaskBody({
             <span className="text-content-tinted">
               {formatDetailTime(task.createdAt)}
             </span>
+            {task.createdByAgent && (
+              <CreatedByAgent agentId={task.createdByAgent} />
+            )}
           </DetailRow>
 
           {!!task.lastToggledAt && (

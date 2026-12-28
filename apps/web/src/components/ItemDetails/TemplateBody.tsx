@@ -25,6 +25,7 @@ import {
 } from "./shared.tsx";
 import { SquareCheckboxIcon } from "@/components/ui/icons.tsx";
 import { ChecklistItems } from "@/components/Checklist/Checklist";
+import { CreatedByAgent } from "@/components/Task/AgentMark.tsx";
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
@@ -196,6 +197,9 @@ export function TemplateBody({
             <span className="text-content-tinted">
               {formatDetailTime(template.createdAt)}
             </span>
+            {template.createdByAgent && (
+              <CreatedByAgent agentId={template.createdByAgent} />
+            )}
           </DetailRow>
         </DetailList>
 

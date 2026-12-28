@@ -104,6 +104,7 @@ import {
 
 import { useCurrentDate } from "../DaysBoard/hooks";
 import { format, startOfDay } from "date-fns";
+import { AgentMark } from "./AgentMark";
 import { TaskDatePicker } from "./TaskDatePicker";
 import { RepeatModal } from "@/components/RepeatModal/RepeatModal";
 import {
@@ -1482,6 +1483,10 @@ export const PreloadedTaskComp = ({
                 </>
               )}
               <div className="min-w-0 truncate">{section.title}</div>
+              {(isTask(item) || isTaskTemplate(item)) &&
+                item.createdByAgent && (
+                  <AgentMark agentId={item.createdByAgent} />
+                )}
             </div>
 
             {displayLastScheduleTime && isTask(item) && (
