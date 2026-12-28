@@ -237,7 +237,7 @@ export const DateView = ({ selectedDate }: { selectedDate: Date }) => {
   );
 };
 
-/** "Today", "Tomorrow" or the weekday, with the full date as meta. */
+/** "Today", "Tomorrow" or the weekday as title. */
 const DayHeader = ({
   selectedDate,
   previousDate,
@@ -276,12 +276,8 @@ const DayHeader = ({
   return (
     <PageHeader
       title={title}
-      meta={format(
-        selectedDate,
-        selectedDate.getFullYear() === today.getFullYear()
-          ? "EEEE, MMMM d"
-          : "EEEE, MMMM d, yyyy",
-      )}
+      // The date is next to the arrows, and other days have the weekday as title.
+      meta={Math.abs(dayOffset) <= 1 ? format(selectedDate, "EEEE") : undefined}
       actions={
         <>
           <TaskSortControl viewKey="daily" />
