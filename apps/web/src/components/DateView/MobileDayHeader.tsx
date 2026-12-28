@@ -90,15 +90,22 @@ export function MobileDayHeader({
         <p
           id={dateId}
           role="status"
-          className="truncate text-[13px] leading-[18px] tabular-nums text-content-secondary"
+          className="flex overflow-hidden text-[13px] leading-[18px] tabular-nums text-content-secondary"
         >
-          {format(
-            selectedDate,
-            selectedDate.getFullYear() === today.getFullYear()
-              ? "EEE, MMM d"
-              : "EEE, MMM d, yyyy",
+          {/* On a narrow phone the date gets shorter, not the open work. */}
+          <span className="truncate">
+            {format(
+              selectedDate,
+              selectedDate.getFullYear() === today.getFullYear()
+                ? "EEE, MMM d"
+                : "EEE, MMM d, yyyy",
+            )}
+          </span>
+          {dailyListId && (
+            <span className="shrink-0 whitespace-pre">
+              <DayWorkload dailyListId={dailyListId} />
+            </span>
           )}
-          {dailyListId && <DayWorkload dailyListId={dailyListId} />}
         </p>
       </div>
       <Link
