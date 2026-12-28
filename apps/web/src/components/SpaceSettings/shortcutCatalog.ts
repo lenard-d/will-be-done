@@ -33,6 +33,7 @@ export type ShortcutKey =
   | "T"
   | "U"
   | "V"
+  | "W"
   | "X"
   | "Z";
 
@@ -126,6 +127,12 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         id: "task-edit-description",
         label: "Edit description",
         keys: [["E"]],
+      },
+      {
+        id: "task-edit-time",
+        label: "Set time and length",
+        keys: [["W"]],
+        description: "The time needs a planned day.",
       },
       {
         id: "task-add-after",

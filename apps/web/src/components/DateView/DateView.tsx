@@ -33,6 +33,7 @@ import { PreloadedTaskComp } from "@/components/Task/Task.tsx";
 import { useCurrentDate } from "@/components/DaysBoard/hooks.tsx";
 import { Route } from "@/routes/spaces.$spaceId.tsx";
 import { PageHeader } from "@/components/Layout/PageHeader";
+import { DayWorkload } from "./DayWorkload";
 import { MobileDayHeader } from "./MobileDayHeader";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DateStepper } from "@/components/Layout/DateStepper";
@@ -214,6 +215,7 @@ export const DateView = ({ selectedDate }: { selectedDate: Date }) => {
         selectedDate={startingDate}
         previousDate={previousDate}
         nextDate={nextDate}
+        dailyListId={dailyLists[0]?.id}
       />
       <div className="relative min-h-0 flex-1">
         <Stash />
@@ -244,10 +246,12 @@ const DayHeader = ({
   selectedDate,
   previousDate,
   nextDate,
+  dailyListId,
 }: {
   selectedDate: Date;
   previousDate: Date;
   nextDate: Date;
+  dailyListId: string | undefined;
 }) => {
   const spaceId = Route.useParams().spaceId;
   const today = useCurrentDate();
@@ -271,6 +275,7 @@ const DayHeader = ({
         previousDate={previousDate}
         nextDate={nextDate}
         today={today}
+        dailyListId={dailyListId}
       />
     );
   }
@@ -278,12 +283,17 @@ const DayHeader = ({
   return (
     <PageHeader
       title={title}
-      meta={format(
-        selectedDate,
-        selectedDate.getFullYear() === today.getFullYear()
-          ? "EEEE, MMMM d"
-          : "EEEE, MMMM d, yyyy",
-      )}
+      meta={
+        <>
+          {format(
+            selectedDate,
+            selectedDate.getFullYear() === today.getFullYear()
+              ? "EEEE, MMMM d"
+              : "EEEE, MMMM d, yyyy",
+          )}
+          {dailyListId && <DayWorkload dailyListId={dailyListId} showMissing />}
+        </>
+      }
       actions={
         <>
           <TaskSortControl viewKey="daily" />

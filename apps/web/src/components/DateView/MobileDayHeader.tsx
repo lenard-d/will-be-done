@@ -4,6 +4,7 @@ import { format, isSameDay } from "date-fns";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DatePickerPopover } from "@/components/Layout/DatePickerPopover";
+import { DayWorkload } from "./DayWorkload";
 import { TaskOptionsMenu } from "@/components/TaskHeader/TaskOptionsMenu";
 
 const stepClassName =
@@ -23,6 +24,7 @@ export function MobileDayHeader({
   previousDate,
   nextDate,
   today,
+  dailyListId,
 }: {
   title: string;
   spaceId: string;
@@ -30,6 +32,7 @@ export function MobileDayHeader({
   previousDate: Date;
   nextDate: Date;
   today: Date;
+  dailyListId: string | undefined;
 }) {
   const navigate = useNavigate();
   const dateId = useId();
@@ -95,6 +98,7 @@ export function MobileDayHeader({
               ? "EEE, MMM d"
               : "EEE, MMM d, yyyy",
           )}
+          {dailyListId && <DayWorkload dailyListId={dailyListId} />}
         </p>
       </div>
       <Link

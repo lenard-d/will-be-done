@@ -79,8 +79,13 @@ export const useItemDetailsSize = create<{
 );
 
 export const useItemDetailsEditRequest = create<{
-  request: { itemId: string; field: "description"; nonce: number } | null;
+  request: {
+    itemId: string;
+    field: "description" | "time";
+    nonce: number;
+  } | null;
   editDescription: (itemId: string) => void;
+  editTime: (itemId: string) => void;
   clearRequest: () => void;
 }>()((set) => ({
   request: null,
@@ -92,5 +97,7 @@ export const useItemDetailsEditRequest = create<{
         nonce: Date.now(),
       },
     }),
+  editTime: (itemId: string) =>
+    set({ request: { itemId, field: "time", nonce: Date.now() } }),
   clearRequest: () => set({ request: null }),
 }));

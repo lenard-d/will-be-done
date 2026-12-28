@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   CalendarDays,
   FolderInput,
   ListChecks,
@@ -51,6 +52,13 @@ const ACTIONS: readonly ShortcutAction[] = [
     shortcutId: "task-edit-description",
     keyboard: { code: "KeyE" },
     icon: Pencil,
+    availableFor: "task",
+  },
+  {
+    label: "Set time and length",
+    shortcutId: "task-edit-time",
+    keyboard: { code: "KeyW" },
+    icon: AlarmClock,
     availableFor: "task",
   },
   {

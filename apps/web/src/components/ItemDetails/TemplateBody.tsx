@@ -25,6 +25,7 @@ import {
 } from "./shared.tsx";
 import { SquareCheckboxIcon } from "@/components/ui/icons.tsx";
 import { ChecklistItems } from "@/components/Checklist/Checklist";
+import { TimeDetailRows } from "./TimeDetailRows.tsx";
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
@@ -191,6 +192,27 @@ export function TemplateBody({
               {ruleText || "custom"}
             </button>
           </DetailRow>
+
+          <TimeDetailRows
+            // A typed time must not follow the selection to the next task.
+            key={templateId}
+            itemId={templateId}
+            time={template.time ?? null}
+            length={template.durationMinutes ?? null}
+            onTimeChange={(time) =>
+              void dispatch(
+                updateTemplate({ id: templateId, template: { time } }),
+              )
+            }
+            onLengthChange={(durationMinutes) =>
+              void dispatch(
+                updateTemplate({
+                  id: templateId,
+                  template: { durationMinutes },
+                }),
+              )
+            }
+          />
 
           <DetailRow icon={<CalendarDays />} label="Created">
             <span className="text-content-tinted">
