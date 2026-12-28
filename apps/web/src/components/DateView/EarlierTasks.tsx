@@ -248,9 +248,9 @@ const EarlierTaskRow = ({
   return (
     <li
       aria-labelledby={titleId}
-      className="flex items-center gap-x-2 px-3 py-1 sm:py-1.5"
+      className="flex flex-wrap items-center gap-x-2 px-3 py-1 sm:py-1.5"
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-36">
         <p
           id={titleId}
           className="text-sm leading-5 [overflow-wrap:anywhere] text-content"
