@@ -1,41 +1,80 @@
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { asyncDispatch, selectAsync, selectFrom } from "@will-be-done/hyperdb";
+import {
+  asyncDispatch,
+  selectAsync,
+  selectFrom,
+  v,
+} from "@will-be-done/hyperdb";
 import { action, selector } from "@will-be-done/slices";
+import {
+  normalizeRichTextMarkdown,
+  richTextMarkdownToPlainText,
+} from "@will-be-done/slices/common";
 import {
   applyQuickEntry,
   createTaskInSection,
-  dailyEntryDateOfTask,
   getDMY,
   inboxProjectSectionId,
+  parseQuickEntry,
   projectSectionTasksByState,
   tasksByIds,
-  toggleTaskState,
+  type QuickEntry,
+  type Task,
 } from "@will-be-done/slices/space";
-import { v } from "@will-be-done/hyperdb";
 import { uuidv7 } from "uuidv7";
 import { spaceDBConfig } from "../src/db/configs";
 import { closeDatabases, getHyperDB, getMainHyperDB } from "../src/db/db";
 import { getEnvConfig } from "../src/env";
 import { dbsTable } from "../src/slices/dbSlice";
-import {
-  parseNote,
-  planNoteSync,
-  type NotePlan,
-  type NoteState,
-} from "./note-plan";
 import { resolveSpaceId } from "./wbd-agent-cli-utils";
 
-const usage =
-  "Usage: wbd note sync FILE [--dry-run] [--tick-done] [--space ID] [--json]";
+const usage = "Usage: wbd note sync FILE [--dry-run] [--space ID] [--json]";
 
 /** Editors save while you type, and sync tools write in steps. */
 const settleMs = 10_000;
-const staleLockMs = 5 * 60_000;
-export const conflictCopy = /sync-conflict|conflict(?:ed)? copy|\(conflict/i;
+/** A sync tool can remove a line for a while. Later, it is a new line. */
+const returnMs = 24 * 60 * 60_000;
+const conflictCopy = /sync-conflict|conflict(?:ed)? copy|\(conflict/i;
 const conflictMarker = /^(?:<{7}|>{7}) /m;
+const openCheckbox = /^ ?(?:[-*+]|\d+[.)]) \[ \] +(.*\S)/u;
+const codeFence = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/** The task of one line. `entry` stays until the task is surely created. */
+type Link = { taskId: string; entry?: QuickEntry; goneAt?: number };
+/** By the text of the line. */
+type Links = Map<string, Link>;
+
+/** The different open top-level checkboxes outside of code blocks. */
+export function openLines(content: string): Set<string> {
+  const lines = new Set<string>();
+  let fence = "";
+  for (const line of content.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const [, marker, rest] = codeFence.exec(line) ?? [];
+    if (fence) {
+      if (marker?.startsWith(fence) && !rest.trim()) fence = "";
+    } else if (marker && (marker[0] === "~" || !rest.includes("`"))) {
+      fence = marker;
+    } else {
+      const text = openCheckbox.exec(line)?.[1];
+      if (text) lines.add(text);
+    }
+  }
+  return lines;
+}
+
+/** Says why the note must not be read now, or undefined when it is fine. */
+export function reasonToWait(content: string, writtenAt: Date) {
+  const age = Date.now() - writtenAt.getTime();
+  if (age >= 0 && age < settleMs) return "The note changed seconds ago";
+  if (content.trim() === "") return "The note is empty";
+  if (content.includes("\0")) return "The note is not complete";
+  if (conflictMarker.test(content)) return "The note has conflict markers";
+  return undefined;
+}
 
 const allSpaces = selector({
   name: "noteCliAllSpaces",
@@ -46,269 +85,158 @@ const allSpaces = selector({
   },
 });
 
-const entryArg = v.object({
-  title: v.string(),
-  date: v.optional(v.string()),
-  time: v.optional(v.string()),
-  durationMinutes: v.optional(v.number()),
-});
-const tasksWithEntryArg = v.array(
-  v.object({ taskId: v.string(), entry: entryArg }),
-);
-
-function* plannedDay(taskId: string) {
-  const date = yield* dailyEntryDateOfTask({ taskId });
-  return date && getDMY(date);
-}
-
-/** One transaction, so a stopped run changes everything or nothing. */
-const applyNotePlan = action({
-  name: "applyNotePlan",
+/** One transaction. A task that a stopped run already created stays as it is. */
+const createReservedTasks = action({
+  name: "createReservedTasks",
   args: {
-    today: v.string(),
-    create: tasksWithEntryArg,
-    change: tasksWithEntryArg,
-    toggle: v.array(v.string()),
+    reserved: v.array(
+      v.object({
+        taskId: v.string(),
+        entry: v.object({
+          title: v.string(),
+          date: v.optional(v.string()),
+          time: v.optional(v.string()),
+          durationMinutes: v.optional(v.number()),
+        }),
+      }),
+    ),
   },
-  handler: function* applyNotePlan({ today, create, change, toggle }) {
+  handler: function* createReservedTasks({ reserved }) {
     const projectSectionId = yield* inboxProjectSectionId({});
-    for (const { taskId, entry } of create) {
+    for (const { taskId, entry } of reserved) {
+      if ((yield* tasksByIds({ ids: [taskId] })).length > 0) continue;
       yield* createTaskInSection({
         projectSectionId,
         position: "append",
         taskAttrs: { id: taskId, title: entry.title },
       });
+      yield* applyQuickEntry({ taskId, ...entry });
     }
-    for (const { taskId, entry } of [...create, ...change]) {
-      const date =
-        entry.date ??
-        (entry.time === undefined
-          ? undefined
-          : ((yield* plannedDay(taskId)) ?? today));
-      yield* applyQuickEntry({
-        taskId,
-        ...entry,
-        ...(date === undefined ? {} : { date }),
-      });
-    }
-    for (const taskId of toggle) yield* toggleTaskState({ taskId });
   },
 });
 
-function readNote(file: string): { bytes: Buffer; writtenAt: Date } {
-  const bytes = fs.readFileSync(file);
-  return { bytes, writtenAt: fs.statSync(file).mtime };
-}
-
-/** Says why the note must not be read now, or undefined when it is fine. */
-export function reasonToWait(
-  content: string,
-  writtenAt: Date,
-  previous: string,
-): string | undefined {
-  const age = Date.now() - writtenAt.getTime();
-  if (age >= 0 && age < settleMs) return "The note changed seconds ago";
-  if (content.trim() === "") return "The note is empty";
-  if (content.includes("\0")) return "The note is not complete";
-  if (conflictMarker.test(content)) return "The note has conflict markers";
-  // Deleted lines at the end look the same, and they need no work.
-  if (content !== previous && previous.startsWith(content)) {
-    return "The end of the note is missing, or was deleted";
-  }
-  return undefined;
-}
-
-function readState(stateFile: string): NoteState {
-  if (!fs.existsSync(stateFile)) return { content: "", links: [] };
+function readLinks(file: string): Links {
   // A damaged file must stop the run. Without it, tasks could appear twice.
-  const state = JSON.parse(fs.readFileSync(stateFile, "utf8")) as NoteState;
-  if (typeof state.content !== "string" || !Array.isArray(state.links)) {
-    throw new Error(`Damaged state file: ${stateFile}`);
-  }
-  return state;
+  return new Map(
+    fs.existsSync(file)
+      ? (JSON.parse(fs.readFileSync(file, "utf8")) as [string, Link][])
+      : [],
+  );
 }
 
-function writeState(stateFile: string, state: NoteState) {
-  const next = `${stateFile}.next`;
-  fs.writeFileSync(next, JSON.stringify(state), { mode: 0o600 });
-  fs.renameSync(next, stateFile);
-}
-
-async function withLock<T>(lockFile: string, run: () => Promise<T>) {
-  const lockedAt = fs.statSync(lockFile, { throwIfNoEntry: false })?.mtimeMs;
-  if (lockedAt !== undefined && Date.now() - lockedAt > staleLockMs) {
-    fs.rmSync(lockFile, { force: true });
-  }
+function writeLinks(file: string, links: Links) {
+  const handle = fs.openSync(`${file}.next`, "w", 0o600);
   try {
-    fs.closeSync(fs.openSync(lockFile, "wx"));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    throw new Error("Another note sync is running", { cause: error });
-  }
-  try {
-    return await run();
-  } finally {
-    fs.rmSync(lockFile, { force: true });
-  }
-}
-
-/**
- * Ticks single boxes in place. Each write replaces one byte, and only if the
- * note is still the one that was read.
- */
-export function tickBoxes(file: string, expected: Buffer, offsets: number[]) {
-  const current = Buffer.from(expected);
-  const handle = fs.openSync(file, "r+");
-  try {
-    for (const offset of offsets) {
-      if (!fs.readFileSync(file).equals(current)) {
-        throw new Error(
-          "The note changed in the meantime, so no further box was ticked.",
-        );
-      }
-      fs.writeSync(handle, "x", offset);
-      current.write("x", offset);
-    }
+    fs.writeFileSync(handle, JSON.stringify([...links]));
+    fs.fsyncSync(handle);
   } finally {
     fs.closeSync(handle);
   }
-  return current;
+  fs.renameSync(`${file}.next`, file);
 }
 
-const describePlan = (plan: NotePlan) => ({
-  created: plan.create.map(({ entry }) => entry),
-  changed: plan.change.map(({ entry }) => entry),
-  finished: plan.finish.map(({ title }) => title),
-  reopened: plan.reopen.map(({ title }) => title),
-});
+/** The system frees this lock when a run stops, so it can never be stale. */
+function lockNotes(dir: string): Database {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = new Database(path.join(dir, "lock.sqlite"));
+  lock.run("PRAGMA busy_timeout=20000;");
+  lock.run("BEGIN IMMEDIATE;");
+  return lock;
+}
+
+const plainTitle = (title: string) =>
+  richTextMarkdownToPlainText(title, "title").trim();
+
+function readEntry(text: string, writtenAt: Date): QuickEntry {
+  const entry = parseQuickEntry(text, writtenAt) ?? { title: text };
+  return {
+    ...entry,
+    title: normalizeRichTextMarkdown(entry.title, "title"),
+    // A time without a day means the day the note was written.
+    ...(entry.time && !entry.date ? { date: getDMY(writtenAt) } : {}),
+  };
+}
+
+/** Updates the links to the lines of the note. New lines get a task ID. */
+function linkLines(
+  links: Links,
+  lines: Set<string>,
+  writtenAt: Date,
+  inbox: Task[],
+) {
+  for (const [text, link] of links) {
+    if (Date.now() - (link.goneAt ?? Date.now()) > returnMs) links.delete(text);
+    else if (lines.has(text)) delete link.goneAt;
+    else link.goneAt ??= Date.now();
+  }
+  const taken = new Set(
+    [...links.values()].flatMap(({ taskId, goneAt }) =>
+      goneAt === undefined ? [taskId] : [],
+    ),
+  );
+  for (const text of lines) {
+    if (links.has(text)) continue;
+    const entry = readEntry(text, writtenAt);
+    // An open Inbox task with this title is the same task.
+    const same = inbox.find(
+      ({ id, title }) =>
+        !taken.has(id) && plainTitle(title) === plainTitle(entry.title),
+    );
+    const link = same ? { taskId: same.id } : { taskId: uuidv7(), entry };
+    links.set(text, link);
+    taken.add(link.taskId);
+  }
+}
 
 async function syncNote(
   file: string,
-  options: { dryRun: boolean; tickDone: boolean; space?: string },
+  stateDir: string,
+  { dryRun, space }: { dryRun: boolean; space?: string },
 ) {
-  if (conflictCopy.test(path.basename(file))) {
-    throw new Error(`This file is a conflict copy: ${file}`);
-  }
-  const { bytes, writtenAt } = readNote(file);
+  const bytes = fs.readFileSync(file);
+  const writtenAt = new Date(Math.min(fs.statSync(file).mtimeMs, Date.now()));
   // Half of a character at the end of a cut file throws here.
-  const content = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
+  const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const skipped = reasonToWait(content, writtenAt);
+  if (skipped) return { skipped };
 
-  const spaceId = resolveSpaceId(
-    options.space,
-    await selectAsync(await getMainHyperDB(), {
-      selector: allSpaces,
-      args: {},
-    }),
-  );
+  const spaces = await selectAsync(await getMainHyperDB(), {
+    selector: allSpaces,
+    args: {},
+  });
+  const spaceId = resolveSpaceId(space, spaces);
   const { db } = await getHyperDB(spaceDBConfig(spaceId));
-
-  const stateDir = path.join(getEnvConfig().WBD_DB_PATH, "note-sync");
   const key = createHash("sha256")
     .update(`${spaceId}\n${fs.realpathSync(file)}`)
     .digest("hex")
     .slice(0, 32);
-  const stateFile = path.join(stateDir, `${key}.json`);
+  const linksFile = path.join(stateDir, `${key}.json`);
 
-  const run = async () => {
-    const state = readState(stateFile);
-    const skipped = reasonToWait(content, writtenAt, state.content);
-    if (skipped) return { spaceId, skipped };
+  const links = readLinks(linksFile);
+  const projectSectionId = await selectAsync(db, {
+    selector: inboxProjectSectionId,
+    args: {},
+  });
+  const inbox = await selectAsync(db, {
+    selector: projectSectionTasksByState,
+    args: { projectSectionId, state: "todo" },
+  });
+  linkLines(links, openLines(content), writtenAt, inbox);
 
-    const now = new Date();
-    const { items, indented } = parseNote(content);
-    const known = (
-      rows: { id: string; title: string; state: "todo" | "done" }[],
-    ) => rows.map(({ id, title, state }) => ({ id, title, state }));
-    const loadLinked = async (ids: string[]) =>
-      new Map(
-        known(
-          ids.length === 0
-            ? []
-            : await selectAsync(db, { selector: tasksByIds, args: { ids } }),
-        ).map((task) => [task.id, task]),
-      );
-    const inboxId = await selectAsync(db, {
-      selector: inboxProjectSectionId,
-      args: {},
-    });
-    const plan = planNoteSync({
-      items,
-      links: state.links,
-      tasks: await loadLinked(state.links.map((link) => link.taskId)),
-      inboxTasks: known(
-        await selectAsync(db, {
-          selector: projectSectionTasksByState,
-          args: { projectSectionId: inboxId, state: "todo" },
-        }),
-      ),
-      writtenAt: writtenAt < now ? writtenAt : now,
-      now,
-      newId: uuidv7,
-    });
+  const reserved = [...links.values()].flatMap(({ taskId, entry }) =>
+    entry ? [{ taskId, entry }] : [],
+  );
+  const created = reserved.map(({ entry }) => entry);
+  if (dryRun) return { spaceId, dryRun, created };
 
-    const toggle = [...plan.finish, ...plan.reopen].map(({ taskId }) => taskId);
-    if (
-      !options.dryRun &&
-      plan.create.length + plan.change.length + toggle.length > 0
-    ) {
-      await asyncDispatch(
-        db,
-        applyNotePlan({
-          today: getDMY(writtenAt < now ? writtenAt : now),
-          create: plan.create,
-          change: plan.change,
-          toggle,
-        }),
-      );
-    }
-
-    // Read again after the changes: a box opened in this run stays open.
-    const toggled = new Set(toggle);
-    const after = await loadLinked(plan.links.map((link) => link.taskId));
-    const itemsByText = new Map(items.map((item) => [item.text, item]));
-    const toTick = options.tickDone
-      ? plan.links.filter(
-          (link) =>
-            link.goneAt === undefined &&
-            link.open &&
-            !toggled.has(link.taskId) &&
-            after.get(link.taskId)?.state === "done",
-        )
-      : [];
-
-    if (!options.dryRun) {
-      // The app is done first. If this write fails, the next run finds the new
-      // tasks by their title.
-      writeState(stateFile, { content, links: plan.links });
-      if (toTick.length > 0) {
-        const ticked = tickBoxes(
-          file,
-          bytes,
-          toTick.flatMap((link) => itemsByText.get(link.text)?.openMarks ?? []),
-        );
-        for (const link of toTick) link.open = false;
-        writeState(stateFile, {
-          content: ticked.toString("utf8"),
-          links: plan.links,
-        });
-      }
-    }
-    return {
-      spaceId,
-      ...(options.dryRun ? { dryRun: true } : {}),
-      ...describePlan(plan),
-      ...(options.tickDone ? { ticked: toTick.map((link) => link.title) } : {}),
-      ...(indented > 0 ? { indentedLinesSkipped: indented } : {}),
-    };
-  };
-
-  // A dry run writes nothing, not even a lock.
-  if (options.dryRun) return run();
-  fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  return withLock(`${stateFile}.lock`, run);
+  // The IDs are saved first. A run that stops later continues with them.
+  writeLinks(linksFile, links);
+  if (reserved.length > 0) {
+    await asyncDispatch(db, createReservedTasks({ reserved }));
+    for (const link of links.values()) delete link.entry;
+    writeLinks(linksFile, links);
+  }
+  return { spaceId, created };
 }
 
 /** Runs `wbd note ...` and returns the result to print. */
@@ -318,22 +246,25 @@ export async function runNoteCommand(args: string[]): Promise<unknown> {
     allowPositionals: true,
     options: {
       "dry-run": { type: "boolean", default: false },
-      "tick-done": { type: "boolean", default: false },
       space: { type: "string" },
     },
   });
   const [command, file, ...rest] = positionals;
   if (command !== "sync" || !file || rest.length > 0) throw new Error(usage);
+  if (conflictCopy.test(path.basename(file))) {
+    throw new Error(`This file is a conflict copy: ${file}`);
+  }
   if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Note not found: ${file}`);
   }
+  const stateDir = path.join(getEnvConfig().WBD_DB_PATH, "note-sync");
+  const dryRun = values["dry-run"];
+  // A dry run writes nothing, not even a lock.
+  const lock = dryRun ? undefined : lockNotes(stateDir);
   try {
-    return await syncNote(file, {
-      dryRun: values["dry-run"],
-      tickDone: values["tick-done"],
-      space: values.space,
-    });
+    return await syncNote(file, stateDir, { dryRun, space: values.space });
   } finally {
     await closeDatabases();
+    lock?.close();
   }
 }
