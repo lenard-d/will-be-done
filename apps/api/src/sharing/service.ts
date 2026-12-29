@@ -21,6 +21,7 @@ import {
   calendarSourcesBySpace,
   deleteCalendarSourcesBySpace,
 } from "../calendars/sources";
+import { deleteCalendarLinks } from "../google/calendar/store";
 import { MainDatabase } from "../db/mainDatabase";
 import { getSpaceRole } from "../services/databaseAccess";
 import {
@@ -337,6 +338,10 @@ export async function changeMemberRole(
   // into the space. Setting the role again retries a failed cleanup.
   if (!canWrite(role))
     await removeMemberCalendars(mainDB, args.spaceId, args.userId);
+  await asyncDispatch(
+    mainDB,
+    deleteCalendarLinks({ spaceId: args.spaceId, userId: args.userId }),
+  );
   await putSpaceInList(mainDB, args.userId, args.spaceId, role);
 }
 
@@ -431,6 +436,7 @@ export async function deleteSharedSpace(
     if (member.userId !== actorId) await removeFromList(member.userId, spaceId);
   }
   await asyncDispatch(mainDB, deleteCalendarSourcesBySpace({ spaceId }));
+  await asyncDispatch(mainDB, deleteCalendarLinks({ spaceId }));
   await asyncDispatch(mainDB, deleteSpaceSharing({ spaceId, now: Date.now() }));
   await removeFromList(actorId, spaceId);
 }

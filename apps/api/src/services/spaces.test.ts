@@ -12,6 +12,7 @@ import {
   saveCalendarSource,
 } from "../calendars/sources";
 import { calendarSourcesTable } from "../calendars/tables";
+import { googleCalendarTables } from "../google/calendar/tables";
 import * as databases from "../db/db";
 import { dbsTable, getDbById } from "../slices/dbSlice";
 import { sharingTables } from "../sharing/tables";
@@ -37,7 +38,12 @@ describe("space service", () => {
       traits: [dbIdTrait("space", "00000000-0000-4000-8000-000000000001")],
     });
     execSync(
-      mainDB.loadTables([dbsTable, ...sharingTables, calendarSourcesTable]),
+      mainDB.loadTables([
+        dbsTable,
+        ...sharingTables,
+        calendarSourcesTable,
+        ...googleCalendarTables,
+      ]),
     );
     execSync(spaceDB.loadTables(registeredSpaceSyncableTables));
     syncDispatch(spaceDB, createInboxIfNotExists({}));

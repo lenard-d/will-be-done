@@ -23,6 +23,8 @@ const EnvConfigSchema = Schema.Struct({
   WBD_GOOGLE_CLIENT_ID: optionalString,
   WBD_GOOGLE_CLIENT_SECRET: optionalString,
   WBD_GOOGLE_PUBLIC_APP_URL: optionalString,
+  WBD_GOOGLE_CALENDAR: withDefault(literals(["true", "false"]), "false"),
+  WBD_GOOGLE_CALENDAR_TEST_URL: Schema.optional(url),
   WBD_EMAIL_RESEND_API_KEY: optionalString,
   WBD_EMAIL_FROM: optionalString,
   WBD_EMAIL_PUBLIC_APP_URL: optionalString,

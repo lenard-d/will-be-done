@@ -12,6 +12,7 @@ import {
 import path from "path";
 import { getEnvConfig } from "../env";
 import { googleFlowsTable } from "../google/tables";
+import { googleCalendarTables } from "../google/calendar/tables";
 import { calendarSourcesTable } from "../calendars/tables";
 import { backfillUserEmails } from "../slices/authSlice";
 import { sharingTables } from "../sharing/tables";
@@ -175,6 +176,7 @@ export const getMainHyperDB = async () => {
       db.loadTables([
         ...accountEmailTables,
         googleFlowsTable,
+        ...googleCalendarTables,
         calendarSourcesTable,
         usersTable,
         tokensTable,

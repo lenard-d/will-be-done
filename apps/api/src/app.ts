@@ -23,6 +23,8 @@ import {
 import { AppEnv } from "./env";
 import { parseGoogleConfig } from "./google/config";
 import { createGoogleService } from "./google/service";
+import { parseGoogleCalendarConfig } from "./google/calendar/config";
+import { createGoogleCalendarService } from "./google/calendar/service";
 import { captureException } from "./instrument";
 import { createServer } from "./server";
 import { getServerInstanceId } from "./serverInstance";
@@ -120,6 +122,19 @@ export class Google extends Context.Service<
   );
 }
 
+export class GoogleCalendar extends Context.Service<
+  GoogleCalendar,
+  ReturnType<typeof createGoogleCalendarService> | undefined
+>()("@will-be-done/api/GoogleCalendar") {
+  static readonly layer = Layer.effect(
+    GoogleCalendar,
+    Effect.gen(function* () {
+      const config = parseGoogleCalendarConfig(yield* AppEnv);
+      return config && createGoogleCalendarService(yield* MainDatabase, config);
+    }),
+  );
+}
+
 export class ApiServer extends Context.Service<
   ApiServer,
   { readonly url: string }
@@ -132,14 +147,17 @@ export class ApiServer extends Context.Service<
       const analytics = yield* Analytics;
       const accountEmail = yield* AccountEmail;
       const google = yield* Google;
+      const googleCalendar = yield* GoogleCalendar;
       const calendars = yield* Calendars;
       const attachmentStorage = yield* AttachmentStorage;
       const server = yield* Effect.acquireRelease(
         Effect.sync(() =>
           createServer({
             google,
+            googleCalendar,
             appRouter: createAppRouter({
               google,
+              googleCalendar,
               mainDB,
               captchaConfig: getCaptchaConfig(),
               accountEmail: accountEmail?.service,
@@ -207,6 +225,23 @@ const CalendarSyncLive = Layer.effectDiscard(
     if (!calendars) return;
     yield* calendarSyncLoop.pipe(
       Effect.provideContext(calendars),
+      Effect.forkScoped,
+    );
+  }),
+);
+
+// Sends changed tasks to Google Calendar when the feature is turned on.
+const GoogleCalendarSyncLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    yield* ApiServer;
+    const googleCalendar = yield* GoogleCalendar;
+    if (!googleCalendar) return;
+    yield* Effect.promise(() => googleCalendar.syncDue()).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("[Google Calendar] Sync check failed", cause),
+      ),
+      Effect.delay("1 minute"),
+      Effect.forever,
       Effect.forkScoped,
     );
   }),
@@ -317,6 +352,7 @@ export const AppLive = Layer.mergeAll(
   BackupWorkerLive,
   AttachmentCleanupLive,
   CalendarSyncLive,
+  GoogleCalendarSyncLive,
   DailyBackgroundLive,
 ).pipe(
   Layer.provideMerge(ApiServer.layer),
@@ -324,6 +360,7 @@ export const AppLive = Layer.mergeAll(
     Layer.mergeAll(
       AccountEmail.layer,
       Google.layer,
+      GoogleCalendar.layer,
       Calendars.layer,
       AttachmentStorage.layer,
     ),

@@ -31,7 +31,7 @@ const escapeHtml = (value: string) =>
         char
       ]!,
   );
-const readCookie = (header: string | undefined, id: string) =>
+export const readCookie = (header: string | undefined, id: string) =>
   (header ?? "")
     .split(";")
     .map((part) => part.trim())

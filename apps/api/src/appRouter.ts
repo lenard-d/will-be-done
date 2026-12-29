@@ -41,6 +41,8 @@ import {
 
 import type { FeedbackService } from "./email/feedback";
 import { googleRouter } from "./google/router";
+import { googleCalendarRouter } from "./google/calendar/router";
+import type { GoogleCalendarService } from "./google/calendar/service";
 import type { Context } from "effect";
 import { calendarsRouter } from "./calendars/router";
 import { sharingRouter } from "./sharing/router";
@@ -58,6 +60,8 @@ export interface AppRouterDependencies {
   // Set when WBD_FEEDBACK_EMAIL and email delivery are configured.
   feedback?: FeedbackService;
   google?: GoogleService;
+  // Absent unless WBD_GOOGLE_CALENDAR is "true".
+  googleCalendar?: GoogleCalendarService;
   // Absent when calendar connections are turned off.
   calendars?: Context.Context<CalendarServices>;
   // Set when WBD_UNSPLASH_ACCESS_KEY is configured.
@@ -71,6 +75,7 @@ export function createAppRouter({
   accountEmail,
   feedback,
   google,
+  googleCalendar,
   calendars,
   dailyBackgroundEnabled = false,
 }: AppRouterDependencies) {
@@ -95,6 +100,9 @@ export function createAppRouter({
 
   return router({
     google: googleRouter(mainDB, google, analytics),
+    googleCalendar: googleCalendarRouter(googleCalendar, (spaceId, userId) =>
+      checkDatabaseAccess(spaceId, "space", userId),
+    ),
     calendars: calendarsRouter(mainDB, calendars, (spaceId, userId, write) =>
       checkDatabaseAccess(spaceId, "space", userId, write),
     ),

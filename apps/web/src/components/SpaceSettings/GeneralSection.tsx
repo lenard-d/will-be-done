@@ -1,6 +1,7 @@
 import { Bug, Database } from "lucide-react";
 import { setDevtoolsEnabled, useDevtoolsEnabled } from "@/lib/devtools";
 import { cn } from "@/lib/utils";
+import { GoogleCalendarRow } from "./GoogleCalendarRow";
 import { Route } from "@/routes/spaces.$spaceId";
 import {
   setPersistentDriverKind,
@@ -92,6 +93,7 @@ export function GeneralSection() {
           ))}
         </select>
       </div>
+      <GoogleCalendarRow spaceId={spaceId} />
       <div className="rounded-xl bg-white/[0.03] ring-1 ring-white/8 p-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 gap-3">

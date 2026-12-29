@@ -7,6 +7,8 @@ import swagger from "@fastify/swagger";
 import websocket from "@fastify/websocket";
 import { googleRoutes } from "./google/routes";
 import type { GoogleService } from "./google/service";
+import { googleCalendarRoutes } from "./google/calendar/routes";
+import type { GoogleCalendarService } from "./google/calendar/service";
 import type { RateLimitConfig } from "./rateLimit";
 import { createAppRateLimiter, registerAppRateLimiting } from "./rateLimit";
 import scalarApiReference from "@scalar/fastify-api-reference";
@@ -42,6 +44,7 @@ export interface CreateServerOptions {
   mainDB?: DB;
   analytics?: BackendAnalytics;
   google?: GoogleService;
+  googleCalendar?: GoogleCalendarService;
   // Built from the environment when not given.
   attachmentStorage?: AttachmentStore;
 }
@@ -54,6 +57,7 @@ export function createServer({
   mainDB,
   analytics = noopBackendAnalytics,
   google,
+  googleCalendar,
   attachmentStorage = makeAttachmentStorage(getEnvConfig()),
 }: CreateServerOptions) {
   const rateLimitEnabled = rateLimit.enabled ?? true;
@@ -77,6 +81,7 @@ export function createServer({
   }
 
   if (google) googleRoutes(server, google);
+  if (googleCalendar) googleCalendarRoutes(server, googleCalendar);
 
   server.register(websocket);
   server.register(multipart);

@@ -40,6 +40,7 @@ import {
   saveCalendarSource,
 } from "../calendars/sources";
 import { calendarSourcesTable } from "../calendars/tables";
+import { googleCalendarTables } from "../google/calendar/tables";
 import {
   DatabaseAccessDeniedError,
   ensureDatabaseAccessOrCreate,
@@ -154,6 +155,7 @@ describe("space sharing", () => {
         tokensTable,
         dbsTable,
         calendarSourcesTable,
+        ...googleCalendarTables,
         ...accountEmailTables,
         ...sharingTables,
       ]),
