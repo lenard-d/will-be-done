@@ -21,6 +21,7 @@ import {
   dailyEntriesTable,
   dailyListsTable,
   scheduledTodoTasksTable,
+  isDailyEntry,
   type DailyEntry,
   type ScheduledTodoTask,
   type Task,
@@ -119,20 +120,15 @@ export const moveOpenTasksToDay = action({
   name: "moveOpenTasksToDay",
   args: { taskIds: v.array(v.string()), date: v.string() },
   handler: function* moveOpenTasksToDay({ taskIds, date }) {
-    const taskById = new Map(
-      (yield* tasksByIds({ ids: taskIds })).map((task) => [task.id, task]),
+    // A sync can move a task or add today's repeat after the list was read.
+    const { tasks } = yield* earlierOpenTasks({ today: date });
+    const eligible = new Map(
+      tasks.map(({ item, listItem }) => [item.id, listItem]),
     );
-    const entryByTaskId = new Map(
-      (yield* dailyEntriesByTaskIds({ taskIds })).map((entry) => [
-        entry.taskId,
-        entry,
-      ]),
-    );
-    // Another device may have finished, deleted or unscheduled a task in the
-    // meantime. That decision stays.
-    const openEntries = taskIds.flatMap((id) =>
-      taskById.get(id)?.state === "todo" ? (entryByTaskId.get(id) ?? []) : [],
-    );
+    const openEntries = [...new Set(taskIds)].flatMap((id) => {
+      const entry = eligible.get(id);
+      return entry && isDailyEntry(entry) ? [entry] : [];
+    });
     if (openEntries.length === 0) return;
 
     const dailyList = yield* createDailyListIfNotPresent({ date });

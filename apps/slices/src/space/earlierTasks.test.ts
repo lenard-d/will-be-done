@@ -221,3 +221,28 @@ describe("moveOpenTasksToDay", () => {
     ).toBeUndefined();
   });
 });
+
+it("keeps a later plan made after the earlier list was read", () => {
+  const db = createDB({ trip: "2026-03-08" });
+  const taskIds = read(db).ids;
+  syncDispatch(
+    db,
+    scheduleTask({ taskId: "trip", date: "2026-03-11", position: "append" }),
+  );
+  syncDispatch(db, moveOpenTasksToDay({ taskIds, date: today }));
+  expect(dayOf(db, "trip")).toBe("2026-03-11");
+});
+
+it("does not move another repeat when today's copy arrived", () => {
+  const db = createDB({ first: "2026-03-08", next: "2026-03-11" }, [
+    { id: "first", templateId: "daily" },
+    { id: "next", templateId: "daily" },
+  ]);
+  const taskIds = read(db).ids;
+  syncDispatch(
+    db,
+    scheduleTask({ taskId: "next", date: today, position: "append" }),
+  );
+  syncDispatch(db, moveOpenTasksToDay({ taskIds, date: today }));
+  expect(dayOf(db, "first")).toBe("2026-03-08");
+});
