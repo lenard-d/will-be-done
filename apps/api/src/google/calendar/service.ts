@@ -139,6 +139,20 @@ export function createGoogleCalendarService(
 
     let refused: string | undefined;
     for (const { event, date, isNew } of send) {
+      const row = {
+        id: `${link.id}:${event.id}`,
+        linkId: link.id,
+        eventId: event.id,
+        date,
+      };
+      // Invalidate the previous payload before the request. If the reply is
+      // lost, even an undo to the previous time needs a new request.
+      await asyncDispatch(
+        mainDB,
+        saveSentEvent({
+          event: { ...row, sent: isNew ? "inserting" : "updating" },
+        }),
+      );
       try {
         await sendEvent(calls, calendarId, event, isNew);
       } catch (error) {
@@ -152,16 +166,17 @@ export function createGoogleCalendarService(
         mainDB,
         saveSentEvent({
           event: {
-            id: `${link.id}:${event.id}`,
-            linkId: link.id,
-            eventId: event.id,
-            date,
+            ...row,
             sent: JSON.stringify(event),
           },
         }),
       );
     }
     for (const row of remove) {
+      await asyncDispatch(
+        mainDB,
+        saveSentEvent({ event: { ...row, sent: "deleting" } }),
+      );
       await removeEvent(calls, calendarId, row.eventId);
       await asyncDispatch(mainDB, forgetSentEvents({ ids: [row.id] }));
     }

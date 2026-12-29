@@ -162,7 +162,11 @@ export function findEventChanges({
     wanted.add(event.id);
     const known = sentById.get(event.id);
     if (known?.sent === JSON.stringify(event)) continue;
-    send.push({ event, date: task.date, isNew: !known });
+    send.push({
+      event,
+      date: task.date,
+      isNew: !known || known.sent === "inserting",
+    });
   }
   const rest = sent.filter((row) => !wanted.has(row.eventId));
   return {

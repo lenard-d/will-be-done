@@ -40,6 +40,11 @@ import {
   saveCalendarSource,
 } from "../calendars/sources";
 import { calendarSourcesTable } from "../calendars/tables";
+import {
+  calendarLinkById,
+  linkIdOf,
+  saveCalendarLink,
+} from "../google/calendar/store";
 import { googleCalendarTables } from "../google/calendar/tables";
 import {
   DatabaseAccessDeniedError,
@@ -350,6 +355,51 @@ describe("space sharing", () => {
       name: "Family",
       role: "editor",
     });
+  });
+
+  const connectExport = async () => {
+    await acceptInvite(mainDB, undefined, {
+      userId: bob,
+      token: (await invite("editor")).token,
+    });
+    const id = linkIdOf(spaceId, bob);
+    syncDispatch(
+      mainDB,
+      saveCalendarLink({
+        link: {
+          id,
+          userId: bob,
+          spaceId,
+          calendarId: "test",
+          refreshToken: "fixture",
+          timeZone: "Europe/Berlin",
+          needsReconnect: false,
+          lastError: null,
+          lastSyncedAt: null,
+          failures: 0,
+          nextSyncAt: 0,
+        },
+      }),
+    );
+    return () =>
+      selectSync(mainDB, { selector: calendarLinkById, args: { id } });
+  };
+
+  test("a promotion keeps the member's Google calendar", async () => {
+    const link = await connectExport();
+    await changeMemberRole(mainDB, {
+      spaceId,
+      actorId: owner,
+      userId: bob,
+      role: "admin",
+    });
+    expect(link()?.calendarId).toBe("test");
+  });
+
+  test("removing a member clears their Google link", async () => {
+    const link = await connectExport();
+    await removeMember(mainDB, { spaceId, actorId: owner, userId: bob });
+    expect(link()).toBeUndefined();
   });
 
   test("removing or leaving takes the space out of the member's list", async () => {

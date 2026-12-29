@@ -34,7 +34,7 @@ export const googleCalendarEventsTable = defineTable("google_calendar_events", {
   linkId: v.string(),
   eventId: v.string(),
   date: v.string(),
-  // JSON GoogleEvent, to find out what changed.
+  // JSON GoogleEvent, or "inserting", "updating" or "deleting" while unconfirmed.
   sent: v.string(),
 }).index("byLinkId", ["linkId", "id"]);
 

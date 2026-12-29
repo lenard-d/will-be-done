@@ -232,7 +232,7 @@ describe("google calendar", () => {
     await sync();
     expect(await status()).toMatchObject({
       state: "on",
-      lastError: "Fake: backendError",
+      lastError: "Google answered with 503",
     });
 
     // It waits before it tries again.
@@ -458,3 +458,56 @@ describe("connecting", () => {
     expect(await off.googleCalendar.status({ spaceId })).toBeNull();
   });
 });
+
+test("removes an event if the insert reply was lost and the task deleted", async () => {
+  await connect();
+  const id = addTask("Büro", "2027-03-26", "16:15");
+  google.failNext({ status: 503, reason: "backendError", afterChange: true });
+  await sync();
+  expect(google.agenda()).toHaveLength(1);
+  syncDispatch(db, deleteTasks({ ids: [id] }));
+  clock += minute;
+  await sync();
+  expect(google.agenda()).toHaveLength(0);
+});
+
+test("forgets a refused new event when its task is deleted", async () => {
+  await connect();
+  const id = addTask("Büro", "2027-03-26", "16:15");
+  google.failNext({ status: 400, reason: "invalid" });
+  await sync();
+  expect((await status())?.lastError).toContain("Büro");
+  syncDispatch(db, deleteTasks({ ids: [id] }));
+  clock += minute;
+  await sync();
+  expect(await status()).toMatchObject({ state: "on", lastError: null });
+  expect(google.agenda()).toHaveLength(0);
+});
+
+test("keeps provider details out of browser status", async () => {
+  await connect();
+  addTask("Büro", "2027-03-26", "16:15");
+  google.failNext({ status: 503, reason: "review-marker" });
+  await sync();
+  expect(JSON.stringify(await status())).not.toContain("review-marker");
+});
+
+test.each(["edit", "remove"])(
+  "reconciles a lost %s reply after undo",
+  async (change) => {
+    const taskId = addTask("Büro", "2027-03-26", "16:15");
+    await connect();
+    const original = google.agenda();
+    syncDispatch(
+      db,
+      setDailyEntryTime({ taskId, time: change === "remove" ? null : "17:15" }),
+    );
+    google.failNext({ status: 503, reason: "backendError", afterChange: true });
+    await sync();
+    expect(google.agenda()).not.toEqual(original);
+    syncDispatch(db, setDailyEntryTime({ taskId, time: "16:15" }));
+    clock += minute;
+    await sync();
+    expect(google.agenda()).toEqual(original);
+  },
+);

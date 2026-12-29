@@ -76,9 +76,8 @@ async function request(url: string, init: RequestInit): Promise<unknown> {
 
   const error = errorResponse.safeParse(body).data?.error;
   const reason = typeof error === "string" ? error : error?.errors?.[0]?.reason;
-  const message = typeof error === "string" ? error : error?.message;
   throw new GoogleCalendarError(
-    message ?? `Google answered with ${response.status}`,
+    `Google answered with ${response.status}`,
     response.status,
     reason,
   );

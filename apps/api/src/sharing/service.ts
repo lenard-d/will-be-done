@@ -338,10 +338,6 @@ export async function changeMemberRole(
   // into the space. Setting the role again retries a failed cleanup.
   if (!canWrite(role))
     await removeMemberCalendars(mainDB, args.spaceId, args.userId);
-  await asyncDispatch(
-    mainDB,
-    deleteCalendarLinks({ spaceId: args.spaceId, userId: args.userId }),
-  );
   await putSpaceInList(mainDB, args.userId, args.spaceId, role);
 }
 
@@ -414,6 +410,10 @@ export async function removeMember(
   // still exists to be removed.
   await selectAsync(mainDB, { selector: assertCanRemoveMember, args });
   await removeMemberCalendars(mainDB, args.spaceId, args.userId);
+  await asyncDispatch(
+    mainDB,
+    deleteCalendarLinks({ spaceId: args.spaceId, userId: args.userId }),
+  );
   await asyncDispatch(mainDB, removeMemberAction(args));
   await removeFromList(args.userId, args.spaceId);
 }
