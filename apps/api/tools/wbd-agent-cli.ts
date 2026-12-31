@@ -1,4 +1,10 @@
 #!/usr/bin/env bun
+import {
+  filterTasksBySearch,
+  parseCommand,
+  resolveSpaceId,
+  type ParsedCommand,
+} from "./wbd-agent-cli-utils.ts";
 
 const originalLog = console.log.bind(console);
 const originalError = console.error.bind(console);
@@ -6,7 +12,6 @@ console.log = () => {};
 
 const pretty = process.argv.includes("--json");
 const argv = process.argv.slice(2).filter((value) => value !== "--json");
-const [group, command, ...rest] = argv;
 
 function output(value: unknown) {
   originalLog(JSON.stringify(value, null, pretty ? 2 : 0));
@@ -21,43 +26,40 @@ function usage(): never {
   originalError(`will-be-done agent CLI
 Usage:
   wbd status|users|spaces [--json]
-  wbd projects list|create|update ... [--space ID] [--json]
-  wbd categories list|create ... [--space ID] [--json]
-  wbd tasks list|create|update|toggle|delete ... [--space ID] [--json]`);
+  wbd projects list [--space ID] [--json]
+  wbd projects create TITLE [--space ID] [--json]
+  wbd projects update PROJECT_ID [--title TEXT] [--icon TEXT] [--space ID] [--json]
+  wbd categories list [--project ID] [--space ID] [--json]
+  wbd categories create PROJECT_ID TITLE [--space ID] [--json]
+  wbd tasks list [--search TEXT] [--state todo|done|all] [--project ID] [--space ID] [--json]
+  wbd tasks create TITLE [--content TEXT] [--project ID] [--category ID] [--space ID] [--json]
+  wbd tasks update TASK_ID [--title TEXT] [--content TEXT] [--state todo|done] [--project ID] [--category ID] [--space ID] [--json]
+  wbd tasks toggle|delete TASK_ID [--space ID] [--json]
+
+--search finds tasks that contain every word in the title or content. It ignores
+case and word order, and ü also matches u and ue. Only open tasks are searched
+unless --state is done or all.`);
   process.exit(2);
 }
 
-function option(name: string) {
-  const index = rest.indexOf(name);
-  return index >= 0 ? rest[index + 1] : undefined;
-}
-
-function positionalArgs() {
-  const optionsWithValues = new Set([
-    "--space",
-    "--state",
-    "--project",
-    "--category",
-    "--content",
-    "--title",
-    "--icon",
-  ]);
-  const values: string[] = [];
-  for (let index = 0; index < rest.length; index += 1) {
-    if (optionsWithValues.has(rest[index]!)) index += 1;
-    else values.push(rest[index]!);
+function parseArguments(): ParsedCommand {
+  try {
+    return parseCommand(argv) ?? usage();
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
-  return values;
 }
 
 async function main() {
+  // Parse first, so a mistyped command never opens the database.
+  const { name, options, positionals } = parseArguments();
+  const option = (key: string) => options.get(key);
   const { createSelector, selectFrom, selectAsync, asyncDispatch } =
     await import("@will-be-done/hyperdb");
   const { getHyperDB, getMainHyperDB } = await import("../src/db/db.ts");
   const { spaceDBConfig } = await import("../src/db/configs.ts");
   const { usersTable } = await import("../src/slices/authSlice.ts");
   const { dbsTable } = await import("../src/slices/dbSlice.ts");
-  const { resolveSpaceId } = await import("./wbd-agent-cli-utils.ts");
   const space = await import("@will-be-done/slices/space");
   const selector = createSelector();
   const allUsers = selector({
@@ -136,30 +138,29 @@ async function main() {
   const taskById = (db: SpaceDb, id: string) =>
     selectAsync(db, { selector: space.taskById, args: { id } });
 
-  if (!group) usage();
-  if (group === "status") {
+  if (name === "status") {
     output({
       ok: true,
       users: (await users()).length,
       spaces: (await spaces()).length,
     });
-  } else if (group === "users") {
+  } else if (name === "users") {
     output(await users());
-  } else if (group === "spaces") {
+  } else if (name === "spaces") {
     output(await spaces());
-  } else if (group === "projects" && command === "list") {
+  } else if (name === "projects list") {
     const { spaceId, db } = await spaceContext();
     output({ spaceId, projects: await projects(db) });
-  } else if (group === "projects" && command === "create") {
-    const title = positionalArgs().join(" ") || fail("Missing project title");
+  } else if (name === "projects create") {
+    const title = positionals.join(" ") || fail("Missing project title");
     const { spaceId, db } = await spaceContext();
     const project = await asyncDispatch(
       db,
       space.createProject({ project: { title }, position: "append" }),
     );
     output({ spaceId, project });
-  } else if (group === "projects" && command === "update") {
-    const projectId = positionalArgs()[0] || fail("Missing project-id");
+  } else if (name === "projects update") {
+    const projectId = positionals[0] || fail("Missing project-id");
     const { spaceId, db } = await spaceContext();
     const project: { title?: string; icon?: string } = {};
     if (option("--title")) project.title = option("--title");
@@ -173,7 +174,7 @@ async function main() {
         args: { id: projectId },
       }),
     });
-  } else if (group === "categories" && command === "list") {
+  } else if (name === "categories list") {
     const { spaceId, db } = await spaceContext();
     const projectId = option("--project");
     output({
@@ -182,10 +183,10 @@ async function main() {
         (row) => !projectId || row.projectId === projectId,
       ),
     });
-  } else if (group === "categories" && command === "create") {
-    const args = positionalArgs();
-    const projectId = args[0] || fail("Missing project-id");
-    const title = args.slice(1).join(" ") || fail("Missing category title");
+  } else if (name === "categories create") {
+    const projectId = positionals[0] || fail("Missing project-id");
+    const title =
+      positionals.slice(1).join(" ") || fail("Missing category title");
     const { spaceId, db } = await spaceContext();
     await requireProject(db, projectId);
     const category = await asyncDispatch(
@@ -196,7 +197,7 @@ async function main() {
       }),
     );
     output({ spaceId, category });
-  } else if (group === "tasks" && command === "list") {
+  } else if (name === "tasks list") {
     const { spaceId, db } = await spaceContext();
     const state = option("--state") ?? "todo";
     if (!new Set(["todo", "done", "all"]).has(state)) {
@@ -206,7 +207,8 @@ async function main() {
       (task) => state === "all" || task.state === state,
     );
     const projectId = option("--project");
-    if (projectId) {
+    if (projectId !== undefined) {
+      await requireProject(db, projectId);
       const categoryIds = new Set(
         (await categories(db))
           .filter((category) => category.projectId === projectId)
@@ -214,9 +216,11 @@ async function main() {
       );
       rows = rows.filter((task) => categoryIds.has(task.projectSectionId));
     }
+    const search = option("--search");
+    if (search !== undefined) rows = filterTasksBySearch(rows, search);
     output({ spaceId, tasks: rows });
-  } else if (group === "tasks" && command === "create") {
-    const title = positionalArgs().join(" ") || fail("Missing task title");
+  } else if (name === "tasks create") {
+    const title = positionals.join(" ") || fail("Missing task title");
     const { spaceId, db } = await spaceContext();
     const task = await asyncDispatch(
       db,
@@ -227,8 +231,8 @@ async function main() {
       }),
     );
     output({ spaceId, task });
-  } else if (group === "tasks" && command === "update") {
-    const taskId = positionalArgs()[0] || fail("Missing task-id");
+  } else if (name === "tasks update") {
+    const taskId = positionals[0] || fail("Missing task-id");
     const { spaceId, db } = await spaceContext();
     const task: {
       title?: string;
@@ -249,13 +253,13 @@ async function main() {
     if (Object.keys(task).length === 0) fail("Nothing to update");
     await asyncDispatch(db, space.updateTask({ id: taskId, task }));
     output({ spaceId, task: await taskById(db, taskId) });
-  } else if (group === "tasks" && command === "toggle") {
-    const taskId = positionalArgs()[0] || fail("Missing task-id");
+  } else if (name === "tasks toggle") {
+    const taskId = positionals[0] || fail("Missing task-id");
     const { spaceId, db } = await spaceContext();
     await asyncDispatch(db, space.toggleTaskState({ taskId }));
     output({ spaceId, task: await taskById(db, taskId) });
-  } else if (group === "tasks" && command === "delete") {
-    const taskId = positionalArgs()[0] || fail("Missing task-id");
+  } else if (name === "tasks delete") {
+    const taskId = positionals[0] || fail("Missing task-id");
     const { spaceId, db } = await spaceContext();
     await requireTask(db, taskId);
     await asyncDispatch(db, space.deleteTasks({ ids: [taskId] }));
