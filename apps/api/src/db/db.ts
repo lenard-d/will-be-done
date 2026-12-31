@@ -126,11 +126,12 @@ const createLocalDB = (dbType: "main" | "user" | "space", dbId: string) => {
   const sqliteDB = new Database(dbPath, { strict: true });
   sqliteDatabases.add(sqliteDB);
 
+  // First, so that the statements below wait for another process too.
+  sqliteDB.run("PRAGMA busy_timeout=5000;");
   sqliteDB.run("PRAGMA journal_mode=WAL;");
   sqliteDB.run("PRAGMA synchronous=NORMAL;");
   sqliteDB.run("PRAGMA journal_size_limit=6144000;");
   sqliteDB.run("PRAGMA foreign_keys = ON;");
-  sqliteDB.run("PRAGMA busy_timeout=5000;");
 
   if (dbType !== "main") {
     externalWriteWatchers.add(
@@ -142,7 +143,12 @@ const createLocalDB = (dbType: "main" | "user" | "space", dbId: string) => {
   // Queue transactions for every request-serving database connection.
   const sqliteDriver = new AsyncSqlDriver({
     async exec(sql, params) {
-      if (!params) {
+      if (sql === "BEGIN TRANSACTION") {
+        // The driver opens transactions only to write. A deferred one that
+        // reads first fails at once with "database is locked" if another
+        // process commits before its first write; busy_timeout does not help.
+        sqliteDB.run("BEGIN IMMEDIATE TRANSACTION");
+      } else if (!params) {
         sqliteDB.run(sql);
       } else {
         sqliteDB.run(sql, params);
