@@ -189,7 +189,7 @@ describe("BackupScheduler", () => {
       );
 
       const today = new Date();
-      today.setUTCHours(0, 0, 0, 0);
+      today.setHours(0, 0, 0, 0);
       syncDispatch(
         db,
         updateTierState({
@@ -204,9 +204,9 @@ describe("BackupScheduler", () => {
 
       // Get current week start (Monday)
       const currentWeekStart = new Date(today);
-      const day = currentWeekStart.getUTCDay();
+      const day = currentWeekStart.getDay();
       const diff = (day === 0 ? -6 : 1) - day; // Adjust to Monday
-      currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() + diff);
+      currentWeekStart.setDate(currentWeekStart.getDate() + diff);
       syncDispatch(
         db,
         updateTierState({
@@ -221,7 +221,7 @@ describe("BackupScheduler", () => {
 
       // Get current month start
       const monthStart = new Date(today);
-      monthStart.setUTCDate(1);
+      monthStart.setDate(1);
       syncDispatch(
         db,
         updateTierState({
