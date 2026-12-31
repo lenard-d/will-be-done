@@ -8,16 +8,18 @@ import {
   X as XIcon,
 } from "lucide-react";
 import { format } from "date-fns";
-import { useAsyncDispatch } from "@will-be-done/hyperdb/react";
+import { useAsyncDispatch, useSelectAsync } from "@will-be-done/hyperdb/react";
 import { useAsyncSelector } from "@will-be-done/hyperdb/react";
 import { buildFocusKey, useFocusStore } from "@/store/focusSlice.ts";
 import {
   createTaskTemplateFromTask,
+  dailyEntryByTaskId,
   dailyEntryDateOfTask,
   deleteTemplates,
   moveTaskToProject,
   projectSectionsByProjectId,
   projectOfProjectSectionOrDefault,
+  setDailyEntryTime,
   type Task,
   taskTemplateById,
   taskTemplateRuleText,
@@ -38,6 +40,7 @@ import {
   SectionDetailRow,
   EditableDescription,
 } from "./shared.tsx";
+import { TimeDetailRows } from "./TimeDetailRows.tsx";
 import { formatDetailTime } from "./formatDetailTime.ts";
 import { useOpenProject } from "@/hooks/useOpenProject.ts";
 import { titleMarkdown, titleText } from "@/lib/plainTitle";
@@ -62,6 +65,7 @@ export function TaskBody({
   showTitle?: boolean;
 }) {
   const dispatch = useAsyncDispatch();
+  const select = useSelectAsync();
   const taskId = task.id;
   const openProject = useOpenProject();
 
@@ -78,6 +82,10 @@ export function TaskBody({
   const { data: scheduleDate } = useAsyncSelector({
     selector: dailyEntryDateOfTask,
     args: { taskId: taskId },
+  });
+  const { data: dailyEntry } = useAsyncSelector({
+    selector: dailyEntryByTaskId,
+    args: { taskId },
   });
 
   const taskTemplateId = task.templateId ?? null;
@@ -132,6 +140,18 @@ export function TaskBody({
       [dispatch, taskId],
     ),
   });
+
+  const saveTime = useCallback(
+    async (time: string | null) => {
+      // The date can be cleared while a typed time still waits to be saved.
+      const entry = await select({
+        selector: dailyEntryByTaskId,
+        args: { taskId },
+      });
+      if (entry) await dispatch(setDailyEntryTime({ taskId, time }));
+    },
+    [dispatch, select, taskId],
+  );
 
   const handleRemoveRepeat = useCallback(() => {
     if (!task.templateId) return;
@@ -243,6 +263,20 @@ export function TaskBody({
               }
             />
           </DetailRow>
+
+          <TimeDetailRows
+            // A typed time must not follow the selection to the next task.
+            key={taskId}
+            itemId={taskId}
+            time={dailyEntry && (dailyEntry.time ?? null)}
+            length={task.durationMinutes ?? null}
+            onTimeChange={saveTime}
+            onLengthChange={(durationMinutes) =>
+              void dispatch(
+                updateTask({ id: taskId, task: { durationMinutes } }),
+              )
+            }
+          />
 
           <DetailRow icon={<RefreshCw />} label="Repeat">
             {taskTemplateId ? (

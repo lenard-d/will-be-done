@@ -104,6 +104,7 @@ import {
 
 import { useCurrentDate } from "../DaysBoard/hooks";
 import { format, startOfDay } from "date-fns";
+import { TaskTimeMeta } from "./TaskTimeMeta";
 import { TaskDatePicker } from "./TaskDatePicker";
 import { RepeatModal } from "@/components/RepeatModal/RepeatModal";
 import {
@@ -926,6 +927,14 @@ export const PreloadedTaskComp = ({
           },
           { skipActionsCloseAutoFocus: true },
         );
+      } else if (e.code === "KeyW" && noModifiers) {
+        return runShortcutAction(
+          () => {
+            useItemDetailsOpen.getState().setOpen(true);
+            useItemDetailsEditRequest.getState().editTime(taskId);
+          },
+          { skipActionsCloseAutoFocus: true },
+        );
       } else if (isAddAfter || isAddBefore) {
         if (isTask(item) && item.state === "done") return false;
 
@@ -1483,6 +1492,8 @@ export const PreloadedTaskComp = ({
               )}
               <div className="min-w-0 truncate">{section.title}</div>
             </div>
+
+            <TaskTimeMeta item={item} listItem={listItem} />
 
             {displayLastScheduleTime && isTask(item) && (
               <TaskDatePicker
