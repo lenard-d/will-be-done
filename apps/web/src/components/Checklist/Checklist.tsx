@@ -50,22 +50,29 @@ export function CheckboxComp({
   checked,
   onChange,
   ariaLabel,
+  small = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   ariaLabel?: string;
+  /** A smaller box for checklist rows on task cards. */
+  small?: boolean;
 }) {
   return (
     <Checkbox.Root
       defaultChecked
-      className="relative mt-0.5 flex size-4 flex-shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-transparent ring-[1.5px] ring-inset ring-content-tinted-2 transition-colors duration-75 after:absolute after:-inset-1.5 hover:ring-content-tinted data-[checked]:bg-input-checked data-[checked]:ring-input-checked"
+      className={cn(
+        "relative flex flex-shrink-0",
+        small ? "mt-[3px] size-3.5" : "mt-0.5 size-4",
+        "cursor-pointer items-center justify-center rounded-[4px] bg-transparent ring-[1.5px] ring-inset ring-content-tinted-2 transition-colors duration-75 after:absolute after:-inset-1.5 hover:ring-content-tinted data-[checked]:bg-input-checked data-[checked]:ring-input-checked",
+      )}
       tabIndex={-1}
       checked={checked}
       onCheckedChange={onChange}
       aria-label={ariaLabel}
     >
       <Checkbox.Indicator className="flex text-white data-[unchecked]:hidden">
-        <CheckIcon className="size-2.5" />
+        <CheckIcon className={small ? "size-2" : "size-2.5"} />
       </Checkbox.Indicator>
     </Checkbox.Root>
   );
@@ -134,11 +141,13 @@ const ChecklistItemComp = ({
   focusableItemKey,
   editTrigger,
   onItemsRemoved,
+  compact,
 }: {
   item: ChecklistItem;
   focusableItemKey?: ChecklistFocusKey;
   editTrigger: ChecklistEditTrigger;
   onItemsRemoved: () => void;
+  compact: boolean;
 }) => {
   const dispatch = useAsyncDispatch();
   const select = useSelectAsync();
@@ -309,11 +318,19 @@ const ChecklistItemComp = ({
       <div
         ref={rowRef}
         data-checklist-item-id={item.id}
-        className="group/checklist-item flex min-h-7 items-start gap-1.5 px-2 py-1 text-xs text-content"
+        className={cn(
+          "group/checklist-item flex items-start text-content",
+          compact
+            ? "relative min-h-6 gap-2 py-0.5 text-[13px] leading-5"
+            : "min-h-7 gap-1.5 px-2 py-1 text-xs",
+        )}
       >
         <button
           ref={dragHandleRef}
-          className="mt-0.5 flex h-3.5 w-3.5 shrink-0 cursor-grab items-center justify-center text-content-tinted opacity-0 transition-opacity hover:opacity-100 active:cursor-grabbing group-hover/checklist-item:opacity-100 focus-visible:opacity-100"
+          className={cn(
+            compact ? "absolute -left-5 top-[5px]" : "mt-0.5",
+            "flex h-3.5 w-3.5 shrink-0 cursor-grab items-center justify-center text-content-tinted opacity-0 transition-opacity hover:opacity-100 active:cursor-grabbing group-hover/checklist-item:opacity-100 focus-visible:opacity-100",
+          )}
           aria-label="Drag checklist item"
         >
           <GripVertical className="h-3.5 w-3.5" />
@@ -323,6 +340,7 @@ const ChecklistItemComp = ({
           onChange={() =>
             void dispatch(toggleChecklistItemState({ id: item.id }))
           }
+          small={compact}
         />
         {isTextareaVisible ? (
           <TextareaAutosize
@@ -396,7 +414,8 @@ const ChecklistItemComp = ({
             data-gramm_editor="false"
             data-enable-grammarly="false"
             className={cn(
-              "min-h-4 flex-1 resize-none bg-transparent pt-0.5 leading-4 focus:outline-none",
+              "flex-1 resize-none bg-transparent focus:outline-none",
+              compact ? "min-h-5" : "min-h-4 pt-0.5 leading-4",
               item.state === "done" && "text-content-tinted line-through",
             )}
             aria-label="Checklist item"
@@ -404,7 +423,8 @@ const ChecklistItemComp = ({
         ) : (
           <div
             className={cn(
-              "min-h-4 flex-1 cursor-default whitespace-break-spaces pt-0.5 leading-4 [overflow-wrap:anywhere]",
+              "flex-1 cursor-default whitespace-break-spaces [overflow-wrap:anywhere]",
+              compact ? "min-h-5" : "min-h-4 pt-0.5 leading-4",
               item.state === "done" && "text-content-tinted line-through",
             )}
             onClick={handleReadonlyItemClick}
@@ -430,6 +450,8 @@ type ChecklistItemsProps = {
   onItemsRemoved?: () => void;
   editTrigger?: ChecklistEditTrigger;
   showAddItem?: boolean;
+  /** Task cards: rows line up with the title, with a smaller checkbox. */
+  compact?: boolean;
   className?: string;
 };
 
@@ -449,6 +471,7 @@ const ChecklistItemsView = ({
   onItemsRemoved = () => {},
   editTrigger = "doubleClick",
   showAddItem = false,
+  compact = false,
   className,
   items,
 }: ChecklistItemsViewProps) => {
@@ -521,7 +544,11 @@ const ChecklistItemsView = ({
     <div
       ref={containerRef}
       data-checklist-container
-      className={cn("relative border-t border-ring px-0 pt-2", className)}
+      className={cn(
+        "relative",
+        compact ? "pr-7 pl-[38px]" : "border-t border-ring px-0 pt-2",
+        className,
+      )}
     >
       {activeClosestEdge === "top" && (
         <DropChecklistIndicator direction="top" />
@@ -533,6 +560,7 @@ const ChecklistItemsView = ({
           focusableItemKey={focusableItemKey}
           editTrigger={editTrigger}
           onItemsRemoved={onItemsRemoved}
+          compact={compact}
         />
       ))}
       {showAddItem && (

@@ -1512,6 +1512,7 @@ export const PreloadedTaskComp = ({
                 focusableItemKey={focusableItemKey}
                 editTrigger="doubleClick"
                 onItemsRemoved={handleChecklistItemsRemoved}
+                compact
               />
             )}
           </div>
