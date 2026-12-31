@@ -219,8 +219,8 @@ export const SidebarProjectItem = ({
 };
 
 /**
- * Open task count, with overdue tasks first in amber. The visible numbers
- * keep the accessible name short ("Inbox 3"); the title explains them.
+ * Open task count, with an amber dot when some are overdue. One number keeps
+ * the accessible name short ("Inbox 3"); the title says how many are overdue.
  */
 export const TaskCounts = ({
   notDoneCount,
@@ -242,10 +242,7 @@ export const TaskCounts = ({
       className="flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums text-content-tinted-2"
     >
       {overdueCount > 0 && (
-        <span className="flex items-center gap-1 text-notice">
-          <span aria-hidden className="size-1.5 rounded-full bg-notice" />
-          {overdueCount}
-        </span>
+        <span aria-hidden className="size-1.5 rounded-full bg-notice" />
       )}
       <span>{notDoneCount}</span>
     </span>

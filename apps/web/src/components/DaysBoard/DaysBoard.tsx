@@ -84,7 +84,6 @@ const ColumnView = ({
   return (
     <TasksColumn
       isHidden={isHidden}
-      isCurrent={isToday}
       onHideClick={handleHideClick}
       header={
         <ColumnTitle

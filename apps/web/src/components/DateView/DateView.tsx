@@ -30,10 +30,14 @@ import {
   useFocusStore,
 } from "@/store/focusSlice.ts";
 import { PreloadedTaskComp } from "@/components/Task/Task.tsx";
-import { useCurrentDate } from "@/components/DaysBoard/hooks.tsx";
+import {
+  useCurrentDate,
+  useCurrentDMY,
+} from "@/components/DaysBoard/hooks.tsx";
 import { Route } from "@/routes/spaces.$spaceId.tsx";
 import { PageHeader } from "@/components/Layout/PageHeader";
 import { MobileDayHeader } from "./MobileDayHeader";
+import { EarlierTasks } from "./EarlierTasks";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DateStepper } from "@/components/Layout/DateStepper";
 import { DndModelData, isModelDNDData } from "@/lib/dnd/models";
@@ -171,6 +175,7 @@ export const DateView = ({ selectedDate }: { selectedDate: Date }) => {
     args: {},
   });
   const stashOffset = useStashDesktopOffset();
+  const today = useCurrentDMY();
 
   const handleAddTask = useCallback(
     (dailyList: DailyList) => {
@@ -226,6 +231,9 @@ export const DateView = ({ selectedDate }: { selectedDate: Date }) => {
           }}
         >
           <div className="mx-auto max-w-2xl px-3 pt-4 pb-24 sm:px-6 sm:pt-8">
+            {format(startingDate, "yyyy-MM-dd") === today && (
+              <EarlierTasks key={today} today={today} />
+            )}
             {dailyLists[0] && (
               <SingleDayColumn
                 dailyList={dailyLists[0]}
@@ -239,7 +247,7 @@ export const DateView = ({ selectedDate }: { selectedDate: Date }) => {
   );
 };
 
-/** "Today", "Tomorrow" or the weekday, with the full date as meta. */
+/** "Today", "Tomorrow" or the weekday as title. */
 const DayHeader = ({
   selectedDate,
   previousDate,
@@ -278,12 +286,8 @@ const DayHeader = ({
   return (
     <PageHeader
       title={title}
-      meta={format(
-        selectedDate,
-        selectedDate.getFullYear() === today.getFullYear()
-          ? "EEEE, MMMM d"
-          : "EEEE, MMMM d, yyyy",
-      )}
+      // The date is next to the arrows, and other days have the weekday as title.
+      meta={Math.abs(dayOffset) <= 1 ? format(selectedDate, "EEEE") : undefined}
       actions={
         <>
           <TaskSortControl viewKey="daily" />

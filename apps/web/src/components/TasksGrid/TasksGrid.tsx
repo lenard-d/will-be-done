@@ -152,7 +152,6 @@ export const TasksColumn = ({
   actionsLabel = "Column actions",
   pinnedActions,
   canDrop,
-  isCurrent = false,
 }: {
   isHidden: boolean;
   onHideClick: () => void;
@@ -173,8 +172,6 @@ export const TasksColumn = ({
   /** Always visible, for controls that show state, such as filters. */
   pinnedActions?: React.ReactNode;
   canDrop?: (data: DndModelData) => boolean;
-  /** Marks today's column on the timeline with a light accent wash. */
-  isCurrent?: boolean;
 }) => {
   const isMobile = useIsMobile();
   const columnActions =
@@ -229,7 +226,6 @@ export const TasksColumn = ({
       className={cn(
         "relative flex h-full flex-shrink-0 min-h-0 group rounded-xl px-1.5 transition-colors",
         !isHidden && "flex-col",
-        isCurrent && "bg-accent/[0.06]",
         isOver && !isHidden && "bg-surface-elevated",
       )}
       style={

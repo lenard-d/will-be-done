@@ -18,6 +18,9 @@ const mockConfig: BackupConfig = {
   WBD_BACKUP_MONTHLY_KEEP_MONTHS: 2,
 };
 
+// Days, weeks and months start at midnight in the time zone of the server.
+const midnight = (date: string) => new Date(`${date}T00:00:00`).toISOString();
+
 describe("ScheduledTimeCalculator", () => {
   describe("getScheduledTime", () => {
     test("hourly: rounds down to nearest 4-hour boundary", () => {
@@ -50,10 +53,10 @@ describe("ScheduledTimeCalculator", () => {
       const time = new Date("2026-02-03T14:30:45Z");
       const scheduled = calculator.getScheduledTime("daily", time);
 
-      expect(scheduled.toISOString()).toBe("2026-02-03T00:00:00.000Z");
-      expect(scheduled.getUTCHours()).toBe(0);
-      expect(scheduled.getUTCMinutes()).toBe(0);
-      expect(scheduled.getUTCSeconds()).toBe(0);
+      expect(scheduled.toISOString()).toBe(midnight("2026-02-03"));
+      expect(scheduled.getHours()).toBe(0);
+      expect(scheduled.getMinutes()).toBe(0);
+      expect(scheduled.getSeconds()).toBe(0);
     });
 
     test("weekly: returns start of current week (Monday)", () => {
@@ -63,8 +66,8 @@ describe("ScheduledTimeCalculator", () => {
       const time = new Date("2026-02-04T14:30:00Z");
       const scheduled = calculator.getScheduledTime("weekly", time);
 
-      expect(scheduled.toISOString()).toBe("2026-02-02T00:00:00.000Z");
-      expect(scheduled.getUTCDay()).toBe(1); // Monday
+      expect(scheduled.toISOString()).toBe(midnight("2026-02-02"));
+      expect(scheduled.getDay()).toBe(1); // Monday
     });
 
     test("monthly: returns start of current month", () => {
@@ -73,9 +76,9 @@ describe("ScheduledTimeCalculator", () => {
       const time = new Date("2026-02-15T14:30:00Z");
       const scheduled = calculator.getScheduledTime("monthly", time);
 
-      expect(scheduled.toISOString()).toBe("2026-02-01T00:00:00.000Z");
-      expect(scheduled.getUTCDate()).toBe(1);
-      expect(scheduled.getUTCHours()).toBe(0);
+      expect(scheduled.toISOString()).toBe(midnight("2026-02-01"));
+      expect(scheduled.getDate()).toBe(1);
+      expect(scheduled.getHours()).toBe(0);
     });
 
     test("throws error for unknown tier", () => {
@@ -99,30 +102,30 @@ describe("ScheduledTimeCalculator", () => {
 
     test("daily: adds one day", () => {
       const calculator = new ScheduledTimeCalculator(mockConfig);
-      const current = new Date("2026-02-03T00:00:00Z");
+      const current = new Date(midnight("2026-02-03"));
 
       const next = calculator.getNextScheduledTime("daily", current);
 
-      expect(next.toISOString()).toBe("2026-02-04T00:00:00.000Z");
+      expect(next.toISOString()).toBe(midnight("2026-02-04"));
     });
 
     test("weekly: adds one week", () => {
       const calculator = new ScheduledTimeCalculator(mockConfig);
-      const current = new Date("2026-02-02T00:00:00Z"); // Monday
+      const current = new Date(midnight("2026-02-02")); // Monday
 
       const next = calculator.getNextScheduledTime("weekly", current);
 
-      expect(next.toISOString()).toBe("2026-02-09T00:00:00.000Z");
-      expect(next.getUTCDay()).toBe(1); // Still Monday
+      expect(next.toISOString()).toBe(midnight("2026-02-09"));
+      expect(next.getDay()).toBe(1); // Still Monday
     });
 
     test("monthly: adds one month", () => {
       const calculator = new ScheduledTimeCalculator(mockConfig);
-      const current = new Date("2026-02-01T00:00:00Z");
+      const current = new Date(midnight("2026-02-01"));
 
       const next = calculator.getNextScheduledTime("monthly", current);
 
-      expect(next.toISOString()).toBe("2026-03-01T00:00:00.000Z");
+      expect(next.toISOString()).toBe(midnight("2026-03-01"));
     });
   });
 
@@ -165,8 +168,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "2",
             tier: "daily",
-            lastScheduledTime: "2026-02-03T00:00:00.000Z", // Same day
-            nextScheduledTime: "2026-02-04T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-03"), // Same day
+            nextScheduledTime: midnight("2026-02-04"),
             lastCompletedAt: "2026-02-03T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -177,8 +180,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "3",
             tier: "weekly",
-            lastScheduledTime: "2026-02-02T00:00:00.000Z", // Same week
-            nextScheduledTime: "2026-02-09T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-02"), // Same week
+            nextScheduledTime: midnight("2026-02-09"),
             lastCompletedAt: "2026-02-02T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -189,8 +192,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "4",
             tier: "monthly",
-            lastScheduledTime: "2026-02-01T00:00:00.000Z", // Same month
-            nextScheduledTime: "2026-03-01T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-01"), // Same month
+            nextScheduledTime: midnight("2026-03-01"),
             lastCompletedAt: "2026-02-01T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -206,7 +209,7 @@ describe("ScheduledTimeCalculator", () => {
 
     test("returns multiple tiers when multiple windows have changed", () => {
       const calculator = new ScheduledTimeCalculator(mockConfig);
-      const now = new Date("2026-02-04T00:30:00Z"); // Next day
+      const now = new Date("2026-02-04T00:30:00"); // Next day
 
       const tierStates = new Map<BackupTier, BackupTierState | undefined>([
         [
@@ -214,9 +217,9 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "1",
             tier: "hourly",
-            lastScheduledTime: "2026-02-03T20:00:00.000Z", // Yesterday evening
-            nextScheduledTime: "2026-02-04T00:00:00.000Z",
-            lastCompletedAt: "2026-02-03T20:05:00.000Z",
+            lastScheduledTime: "2026-02-03T08:00:00.000Z", // Yesterday morning
+            nextScheduledTime: "2026-02-03T12:00:00.000Z",
+            lastCompletedAt: "2026-02-03T08:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
           },
@@ -226,8 +229,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "2",
             tier: "daily",
-            lastScheduledTime: "2026-02-03T00:00:00.000Z", // Yesterday
-            nextScheduledTime: "2026-02-04T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-03"), // Yesterday
+            nextScheduledTime: midnight("2026-02-04"),
             lastCompletedAt: "2026-02-03T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -238,8 +241,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "3",
             tier: "weekly",
-            lastScheduledTime: "2026-02-02T00:00:00.000Z", // Same week
-            nextScheduledTime: "2026-02-09T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-02"), // Same week
+            nextScheduledTime: midnight("2026-02-09"),
             lastCompletedAt: "2026-02-02T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -250,8 +253,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "4",
             tier: "monthly",
-            lastScheduledTime: "2026-02-01T00:00:00.000Z", // Same month
-            nextScheduledTime: "2026-03-01T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-01"), // Same month
+            nextScheduledTime: midnight("2026-03-01"),
             lastCompletedAt: "2026-02-01T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -315,8 +318,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "2",
             tier: "daily",
-            lastScheduledTime: "2026-02-03T00:00:00.000Z", // Current day
-            nextScheduledTime: "2026-02-04T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-03"), // Current day
+            nextScheduledTime: midnight("2026-02-04"),
             lastCompletedAt: "2026-02-03T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -327,8 +330,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "3",
             tier: "weekly",
-            lastScheduledTime: "2026-02-02T00:00:00.000Z", // Current week
-            nextScheduledTime: "2026-02-09T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-02"), // Current week
+            nextScheduledTime: midnight("2026-02-09"),
             lastCompletedAt: "2026-02-02T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
@@ -339,8 +342,8 @@ describe("ScheduledTimeCalculator", () => {
           {
             id: "4",
             tier: "monthly",
-            lastScheduledTime: "2026-02-01T00:00:00.000Z", // Current month
-            nextScheduledTime: "2026-03-01T00:00:00.000Z",
+            lastScheduledTime: midnight("2026-02-01"), // Current month
+            nextScheduledTime: midnight("2026-03-01"),
             lastCompletedAt: "2026-02-01T00:05:00.000Z",
             consecutiveFailures: 0,
             isBackupInProgress: false,
