@@ -112,7 +112,8 @@ test("filters an exact day and inclusive range while keeping new task editing vi
   await openSpace(page, space);
   for (const date of ["2026-10-08", "2026-10-10", "2026-10-12"]) {
     await page.goto(page.url().replace(/\/dates\/[^/]+$/, `/dates/${date}`));
-    await createTodayTask(page, `Scheduled ${date}`);
+    // A date at the end of a new title would be read as its day.
+    await createTodayTask(page, `Scheduled ${date} task`);
   }
   await page.getByRole("link", { name: "All tasks", exact: true }).click();
   await openTaskOptions(page);
