@@ -74,7 +74,48 @@ export interface DBConfig {
 const sqliteDatabases = new Set<Database>();
 const asyncDatabaseClosers = new Set<() => Promise<void>>();
 
-const createLocalDB = (dbType: string, dbId: string) => {
+const EXTERNAL_WRITE_POLL_MS = 250;
+const externalWriteWatchers = new Set<() => void>();
+
+/**
+ * Calls onWrite after another connection, such as the wbd CLI in its own
+ * process, commits to the same file. SQLite keeps data_version unchanged for
+ * commits of this connection, so the server's own writes do not count.
+ */
+export function watchExternalWrites(
+  sqliteDB: Database,
+  onWrite: () => void,
+): () => void {
+  const statement = sqliteDB.prepare<{ data_version: number }, []>(
+    "PRAGMA data_version",
+  );
+  const readVersion = () => statement.get()?.data_version;
+  let knownVersion = readVersion();
+  const timer = setInterval(() => {
+    const version = readVersion();
+    if (version === knownVersion) return;
+    knownVersion = version;
+    onWrite();
+  }, EXTERNAL_WRITE_POLL_MS);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    statement.finalize();
+  };
+}
+
+const publishChanges = (dbId: string, dbType: "user" | "space") => {
+  void subscriptionManager
+    .notifyChangesAvailable(dbId, dbType)
+    .catch((error) => {
+      console.error(
+        `[Sync notifications] Failed to publish changes for ${dbType} database "${dbId}":`,
+        error,
+      );
+    });
+};
+
+const createLocalDB = (dbType: "main" | "user" | "space", dbId: string) => {
   const dbName = dbType + "-" + dbId;
 
   const dbDir = getEnvConfig().WBD_DB_PATH;
@@ -90,6 +131,12 @@ const createLocalDB = (dbType: string, dbId: string) => {
   sqliteDB.run("PRAGMA journal_size_limit=6144000;");
   sqliteDB.run("PRAGMA foreign_keys = ON;");
   sqliteDB.run("PRAGMA busy_timeout=5000;");
+
+  if (dbType !== "main") {
+    externalWriteWatchers.add(
+      watchExternalWrites(sqliteDB, () => publishChanges(dbId, dbType)),
+    );
+  }
 
   type SqlValue = number | string | Uint8Array | null;
   // Queue transactions for every request-serving database connection.
@@ -225,6 +272,8 @@ export async function closeDatabases() {
   mainDB = undefined;
   mainDBPromise = undefined;
 
+  for (const stopWatching of externalWriteWatchers) stopWatching();
+  externalWriteWatchers.clear();
   for (const sqliteDB of sqliteDatabases) {
     sqliteDB.close();
   }
@@ -252,14 +301,7 @@ export function installSyncNotificationHook(
     notificationQueued = true;
     queueMicrotask(() => {
       notificationQueued = false;
-      void subscriptionManager
-        .notifyChangesAvailable(dbConfig.dbId, dbConfig.dbType)
-        .catch((error) => {
-          console.error(
-            `[Sync notifications] Failed to publish changes for ${dbConfig.dbType} database "${dbConfig.dbId}":`,
-            error,
-          );
-        });
+      publishChanges(dbConfig.dbId, dbConfig.dbType);
     });
 
     yield* noop();
